@@ -1,0 +1,6 @@
+{
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "external_directory", "resource": "~/.agents/skills/*", "effect": "allow" }
+  ]
+}
