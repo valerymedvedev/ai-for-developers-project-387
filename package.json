@@ -1,0 +1,28 @@
+{
+  "name": "call-calendar",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "pregenerate": "node scripts/openapi-generator.mjs",
+    "generate": "tsp compile contract && openapi-generator-cli generate -i contract/generated/openapi.json -g typescript-fetch -o apps/web/src/generated && openapi-generator-cli generate -i contract/generated/openapi.json -g typescript-nestjs-server -o apps/api/src/generated",
+    "build": "npm run generate && npm run build --workspaces",
+    "lint": "oxlint apps && oxfmt --check apps && jactionlint .github/workflows/check.yml .github/workflows/release-please.yml",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces",
+    "check": "npm run generate && npm run lint && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@openapitools/openapi-generator-cli": "2.44.1",
+    "@playwright/test": "1.66.0",
+    "@typespec/compiler": "1.19.0",
+    "@typespec/http": "1.19.0",
+    "@typespec/openapi3": "1.19.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "typescript": "5.9.3"
+  }
+}

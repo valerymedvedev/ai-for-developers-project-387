@@ -1,0 +1,18 @@
+amends "hk:/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["check"] {
+        check = "mise run check"
+      }
+    }
+  }
+  ["commit-msg"] {
+    steps {
+      ["commitlint"] {
+        check = "mise exec -- npm exec -- commitlint --edit {{commit_msg_file}}"
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+.git
+**/node_modules
+**/dist
+**/generated
+docs
+**/*.sqlite*
+**/*.log
+**/.env*

@@ -1,0 +1,22 @@
+{
+  "ignorePatterns": ["**/generated/**"],
+  "overrides": [
+    {
+      "files": ["apps/web/src/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          { "name": "fetch", "message": "Используйте сгенерированный SDK." }
+        ],
+        "no-restricted-properties": [
+          "error",
+          { "property": "fetch", "message": "Используйте сгенерированный SDK." }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}"],
+      "rules": { "no-restricted-globals": "off", "no-restricted-properties": "off" }
+    }
+  ]
+}

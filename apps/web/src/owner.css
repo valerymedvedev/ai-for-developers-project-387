@@ -1,0 +1,160 @@
+header nav {
+  gap: clamp(14px, 3vw, 40px);
+}
+header .brand {
+  margin-right: auto;
+}
+@media (max-width: 420px) {
+  header nav {
+    font-size: 13px;
+    gap: 10px;
+  }
+  header .brand {
+    gap: 5px;
+    font-size: 15px;
+  }
+  header svg {
+    width: 21px;
+  }
+}
+.owner {
+  align-items: start;
+  overflow-wrap: anywhere;
+  padding-block: clamp(32px, 5vw, 76px);
+}
+.owner h1 {
+  font-size: clamp(36px, 4.4vw, 62px);
+}
+.owner h2 {
+  margin-bottom: 6px;
+}
+.owner section p,
+.owner p[role] {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+.owner code {
+  font-size: 14px;
+}
+.owner fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.owner label {
+  display: block;
+  margin: 14px 0 5px;
+  font-weight: 600;
+}
+.owner input,
+.owner textarea {
+  display: block;
+  width: 100%;
+  border: 1px solid #72948b;
+  background: #fffef9;
+  color: inherit;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  resize: vertical;
+  accent-color: #106658;
+}
+.owner :focus-visible {
+  outline: 3px solid #106658;
+  outline-offset: 3px;
+}
+.owner [aria-invalid="true"] {
+  border-color: #982e28;
+}
+.owner p[role="alert"] {
+  font-size: 15px;
+  color: #982e28;
+}
+.owner .form-actions {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+}
+.owner button:not(.action) {
+  padding: 12px 4px;
+  border: none;
+  color: #106658;
+  font: inherit;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.owner fieldset:disabled {
+  opacity: 0.65;
+}
+
+.owner-tabs {
+  display: flex;
+  gap: 6px;
+  width: fit-content;
+  margin-block: 24px;
+  padding: 4px;
+  background: #e2efdf;
+  border-radius: 28px;
+}
+.owner .owner-tabs button {
+  border-radius: 24px;
+  padding: 10px 16px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.owner-tabs button:hover {
+  background: #fffef9;
+}
+.owner .owner-tabs button[aria-pressed="true"] {
+  color: white;
+  background: #106658;
+}
+.agenda h2 {
+  font-size: clamp(22px, 2.2vw, 30px);
+  line-height: 1.25;
+}
+.agenda h2::first-letter {
+  text-transform: uppercase;
+}
+.agenda > div + div {
+  margin-top: 32px;
+}
+.agenda article {
+  padding: 16px 20px;
+  background: #fffef9;
+  border-radius: 14px;
+  margin-top: 12px;
+  font-size: 15px;
+}
+.agenda .interval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.agenda .interval span {
+  background: #e2efdf;
+  color: #103c35;
+  border-radius: 18px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.agenda h3 {
+  margin: 8px 8px 8px 0;
+  display: inline-block;
+}
+.agenda .current {
+  background: #106658;
+  color: white;
+}
+.agenda .past {
+  background: #edf3e9;
+  color: #55675e;
+}

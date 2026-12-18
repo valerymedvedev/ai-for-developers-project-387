@@ -1,0 +1,190 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #faf8ef;
+  color: #103c35;
+  font:
+    16px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:focus-visible {
+  outline: 3px solid #106658;
+  outline-offset: 5px;
+}
+header {
+  border-bottom: 1px solid #103c3526;
+}
+nav,
+main {
+  width: min(84%, 1200px);
+  margin: auto;
+}
+nav,
+.brand,
+.action {
+  display: flex;
+  align-items: center;
+}
+nav {
+  min-height: 74px;
+  justify-content: space-between;
+  color: #395b53;
+  font-weight: 600;
+  font-size: 14px;
+}
+nav a {
+  padding-block: 12px;
+}
+nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.brand {
+  gap: 10px;
+  color: #103c35;
+  font-size: 17px;
+}
+svg {
+  color: #106658;
+}
+main {
+  display: grid;
+  grid-template-columns: 1fr 46%;
+  gap: 6%;
+  align-items: center;
+  padding: clamp(64px, 8vw, 112px) 0;
+}
+h1,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  line-height: 1.1;
+}
+h1 {
+  font-size: clamp(52px, 6vw, 88px);
+  letter-spacing: -0.055em;
+  margin: 16px 0;
+}
+p {
+  font-size: 18px;
+  line-height: 1.6;
+  color: #395b53;
+  max-width: 450px;
+  margin: 0 0 30px;
+}
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin: 0;
+}
+.action {
+  width: fit-content;
+  padding: 14px 24px;
+  border-radius: 50px;
+  gap: 18px;
+  background: #106658;
+  color: white;
+  font-weight: 600;
+}
+.action:hover {
+  background: #103c35;
+}
+.action span {
+  font-size: 22px;
+  line-height: 1;
+}
+section {
+  background: #e2efdf;
+  padding: clamp(28px, 3vw, 44px);
+  border-radius: 4px 60px 4px 4px;
+}
+h2 {
+  font-size: 30px;
+  margin: 0 0 24px;
+  letter-spacing: -0.03em;
+}
+ol {
+  counter-reset: step;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+li {
+  counter-increment: step;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #395b53;
+}
+li + li {
+  margin-top: 18px;
+  border-top: 1px solid #103c3526;
+  padding-top: 16px;
+}
+li::before {
+  content: counter(step, decimal-leading-zero);
+  color: #106658;
+  font:
+    22px Georgia,
+    serif;
+  min-width: 32px;
+}
+.booking section {
+  overflow-wrap: anywhere;
+}
+.booking h2 {
+  margin-bottom: 6px;
+}
+.booking section p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+.booking h1 {
+  font-size: clamp(36px, 5vw, 64px);
+}
+@media (max-width: 780px) {
+  nav,
+  main {
+    width: 88%;
+  }
+  nav {
+    min-height: 62px;
+  }
+  main {
+    display: block;
+    padding: 42px 0;
+  }
+  section {
+    padding: 24px;
+    margin-top: 32px;
+  }
+  p {
+    font-size: 16px;
+  }
+  li {
+    font-size: 15px;
+  }
+  .action {
+    width: 100%;
+    justify-content: center;
+    gap: 10px;
+    padding-inline: 12px;
+  }
+}
+button.action {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  margin-top: 18px;
+}

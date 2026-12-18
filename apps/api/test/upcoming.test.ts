@@ -1,0 +1,82 @@
+import { calendarFormats } from "../src/formats";
+import { withDatabase } from "../src/database";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OpenAPIBackend } from "openapi-backend";
+import { createApplication } from "../src/application";
+
+const dir = mkdtempSync(join(tmpdir(), "upcoming-"));
+const path = join(dir, "db");
+let app: Awaited<ReturnType<typeof createApplication>>;
+const definition = JSON.parse(readFileSync("../../contract/generated/openapi.json", "utf8"));
+const validator = new OpenAPIBackend({ definition, strict: true, customizeAjv: calendarFormats });
+beforeAll(async () => {
+  await validator.init();
+  app = await createApplication(path);
+  await app.listen(0, "127.0.0.1");
+});
+afterAll(async () => {
+  await app?.close();
+  rmSync(dir, { recursive: true });
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+beforeEach(() => {
+  jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T20:59:59Z"));
+  withDatabase(path, (db) => db.exec("DELETE FROM bookings"));
+});
+
+const input = {
+  meetingTypeId: "consultation",
+  startAt: "2027-01-01T07:00:00Z",
+  guestName: "Гость",
+  guestEmail: "Guest@example.com",
+};
+async function post(body: object = input, key: string = randomUUID()) {
+  const res = await fetch((await app.getUrl()) + "/api/bookings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+async function upcoming() {
+  const response = await fetch((await app.getUrl()) + "/api/bookings/upcoming");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toMatch(/^application\/json/);
+  const body = await response.json();
+  expect(validator.validateResponse(body, "listUpcomingBookings", 200).valid).toBe(true);
+  return body;
+}
+
+test("lists all types from Moscow midnight in start order, without keys or an upper bound", async () => {
+  const later = await post();
+  const earlier = await post({ ...input, meetingTypeId: "intro", startAt: "2027-01-01T06:30:00Z" });
+  expect([later.status, earlier.status]).toEqual([201, 201]);
+  const now = jest.spyOn(Date, "now");
+  for (const serverTime of ["2026-11-01T00:00:00.000Z", "2027-01-01T20:59:59.999Z"]) {
+    now.mockReturnValue(Date.parse(serverTime));
+    expect(await upcoming()).toEqual({
+      owner: { name: "Александр Иванов", timeZone: "Europe/Moscow" },
+      serverTime,
+      bookings: [earlier.body, later.body],
+    });
+  }
+  now.mockReturnValue(Date.parse("2027-01-01T21:00Z"));
+  expect((await upcoming()).bookings).toEqual([]);
+  now.mockReturnValue(Date.parse("2027-01-01T20:59Z"));
+  expect((await upcoming()).bookings).toHaveLength(2);
+});
+
+test("concurrent confirmations and replays yield a single booking", async () => {
+  const key = randomUUID();
+  const [first, replay, other] = await Promise.all([post(input, key), post(input, key), post()]);
+  expect([first.status, replay.status, other.status]).toEqual(
+    first.status === 201 ? [201, 201, 409] : [409, 409, 201],
+  );
+  const winner = first.status === 201 ? first : other;
+  expect((await upcoming()).bookings).toEqual([winner.body]);
+});

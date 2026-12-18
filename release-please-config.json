@@ -1,0 +1,19 @@
+{
+  "bootstrap-sha": "4fd267caef5925d6aaef2d27d1af4b80e1a5677d",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": false,
+      "changelog-sections": [
+        { "type": "feat", "section": "Features" },
+        { "type": "fix", "section": "Bug Fixes" },
+        { "type": "docs", "section": "Internal", "hidden": true },
+        { "type": "test", "section": "Internal", "hidden": true },
+        { "type": "chore", "section": "Internal", "hidden": true },
+        { "type": "COL-5", "section": "Internal", "hidden": true }
+      ]
+    }
+  }
+}
