@@ -8,7 +8,7 @@
     "pregenerate": "node scripts/openapi-generator.mjs",
     "generate": "tsp compile contract && openapi-generator-cli generate -i contract/generated/openapi.json -g typescript-fetch -o apps/web/src/generated && openapi-generator-cli generate -i contract/generated/openapi.json -g typescript-nestjs-server -o apps/api/src/generated",
     "build": "npm run generate && npm run build --workspaces",
-    "lint": "oxlint apps && oxfmt --check apps && jactionlint .github/workflows/check.yml .github/workflows/release-please.yml .github/workflows/opencode.yml .github/workflows/opencode-triage.yml",
+    "lint": "oxlint apps && oxfmt --check apps && jactionlint .github/workflows/check.yml .github/workflows/release-please.yml .github/workflows/opencode.yml .github/workflows/opencode-triage.yml .github/workflows/opencode-review.yml",
     "typecheck": "npm run typecheck --workspaces",
     "test": "node --test scripts/*.test.mjs && npm test --workspaces",
     "check": "npm run generate && npm run lint && npm run typecheck && npm test"
