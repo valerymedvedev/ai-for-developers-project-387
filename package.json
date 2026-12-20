@@ -10,7 +10,7 @@
     "build": "npm run generate && npm run build --workspaces",
     "lint": "oxlint apps && oxfmt --check apps && jactionlint .github/workflows/check.yml .github/workflows/release-please.yml .github/workflows/opencode.yml .github/workflows/opencode-triage.yml",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "node --test scripts/opencode-triage.test.mjs && npm test --workspaces",
+    "test": "node --test scripts/*.test.mjs && npm test --workspaces",
     "check": "npm run generate && npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {

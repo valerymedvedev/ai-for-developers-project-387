@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   check:
+    name: ${{ github.event_name == 'pull_request' && 'pr-check' || 'push-check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,6 +39,7 @@ jobs:
           retention-days: 3
 
   e2e:
+    name: ${{ github.event_name == 'pull_request' && 'pr-e2e' || 'push-e2e' }}
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -76,7 +78,61 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  pr-browser-head:
+    name: ${{ github.event_name == 'pull_request' && 'pr-browser-head' || 'push-browser-head-not-applicable' }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify checked-out head SHA
+        id: revision
+        run: |
+          set -euo pipefail
+          actual=$(git rev-parse HEAD)
+          printf 'sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
+          printf 'Expected head: %s\nChecked out:   %s\n' "$EXPECTED_HEAD_SHA" "$actual"
+          [[ "$actual" == "$EXPECTED_HEAD_SHA" ]]
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          version: 2026.10.5
+          cache: false
+      - run: mise exec -- npm ci
+      - run: mise exec -- npx playwright install --with-deps chromium
+      - name: Run browser scenarios on the PR head
+        id: browser
+        timeout-minutes: 10
+        env:
+          CALENDAR_BROWSER_EVIDENCE_DIR: ${{ runner.temp }}/pr-browser-head
+        run: mise run test-e2e
+      - name: Verify and summarize browser evidence
+        if: ${{ !cancelled() && steps.revision.outputs.sha != '' }}
+        env:
+          ACTUAL_HEAD_SHA: ${{ steps.revision.outputs.sha }}
+          BROWSER_OUTCOME: ${{ steps.browser.outcome }}
+          CALENDAR_BROWSER_EVIDENCE_DIR: ${{ runner.temp }}/pr-browser-head
+        run: node scripts/browser-evidence.mjs
+      - name: Upload browser evidence
+        if: ${{ !cancelled() && steps.revision.outputs.sha != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pr-${{ github.event.pull_request.number }}-browser-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pr-browser-head/artifact/browser-evidence.json
+            ${{ runner.temp }}/pr-browser-head/artifact/traces/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
   docker:
+    name: ${{ github.event_name == 'pull_request' && 'pr-docker' || 'push-docker' }}
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 15
