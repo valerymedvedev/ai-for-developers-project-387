@@ -28,5 +28,13 @@ state=$(check_app create)
 check_app replay "$state"
 
 "${compose[@]}" down --volumes
+"${compose[@]}" run --rm -T --no-deps app node --input-type=module \
+  -e "$(cat scripts/seed-legacy-volume.mjs)" "$state" <apps/api/test/fixtures/legacy-bookings.sql
+"${compose[@]}" up -d --wait --wait-timeout 60
+migrated_state=$(check_app migrate "$state")
+"${compose[@]}" up -d --force-recreate --wait --wait-timeout 60
+check_app migrated "$migrated_state"
+
+"${compose[@]}" down --volumes
 "${compose[@]}" up -d --wait --wait-timeout 60
 check_app fresh

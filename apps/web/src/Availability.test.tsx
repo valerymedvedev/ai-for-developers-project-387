@@ -1,6 +1,6 @@
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
-import { cleanup, render, fireEvent, screen } from "@testing-library/react";
+import { cleanup, render, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, afterAll, beforeAll, expect, it } from "vitest";
 import { App } from "./App";
 import { parseDate } from "./generated/runtime";
@@ -185,16 +185,23 @@ async function choose() {
 it("перед подтверждением гость видит детали и предупреждение, смена типа сохраняет контакты", async () => {
   server.use(http.get(endpoint, () => HttpResponse.json({ owner, meetingTypes: [short, long] })));
   await choose();
-  screen.getByText(/публичн.*вымышлен/i);
+  const warning = screen.getByText(/демо публичное.*контакты доступны.*только вымышленные/i);
+  const phone = screen.getByLabelText(/Телефон/) as HTMLInputElement;
+  expect(phone.required).toBe(false);
+  for (const field of [screen.getByLabelText("Имя"), screen.getByLabelText("Email"), phone]) {
+    expect(warning.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
   screen.getByText(/30 декабря.*09:00–09:23.*Моск/);
   screen.getByText(owner.name);
   fireEvent.change(screen.getByLabelText("Имя"), { target: { value: "Лена" } });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "guest@example.org" } });
+  fireEvent.change(phone, { target: { value: "+1 (202) 555-0123" } });
   fireEvent.click(button(/Консультация/));
   await screen.findByText(/09:00–10:00/);
   fireEvent.click(button("Продолжить"));
   screen.getByDisplayValue("Лена");
   screen.getByDisplayValue("guest@example.org");
+  screen.getByDisplayValue("+1 (202) 555-0123");
 });
 
 function enter(name = "  Лена ", email = "Guest@example.org") {
@@ -210,6 +217,28 @@ it("ошибки ввода привязаны к полям до запроса
   enter("а".repeat(101), "b".repeat(245) + "@example.org");
   screen.getByText(/100 символов/);
   screen.getByText(/254 символов/);
+});
+
+it("не отправляет форму с неверным телефоном и сохраняет имя и email", async () => {
+  let requests = 0;
+  server.use(
+    http.post("/api/bookings", () => {
+      requests++;
+      return HttpResponse.error();
+    }),
+  );
+  await choose();
+  const phone = screen.getByLabelText(/Телефон/);
+  fireEvent.change(phone, { target: { value: "202-555-0123" } });
+  enter();
+  const error = within(screen.getByRole("region", { name: "Подтверждение записи" })).getByRole(
+    "alert",
+  );
+  expect(error.textContent).toMatch(/международный номер с \+/);
+  expect(phone.getAttribute("aria-describedby")).toBe(error.id);
+  expect((screen.getByLabelText("Имя") as HTMLInputElement).value).toBe("  Лена ");
+  screen.getByDisplayValue("Guest@example.org");
+  expect(requests).toBe(0);
 });
 
 it("одна отправка с ключом, точное подтверждение и новая запись без контактов", async () => {
@@ -259,7 +288,7 @@ it("одна отправка с ключом, точное подтвержде
   fireEvent.click(await screen.findByText(short.name));
   fireEvent.click(await screen.findByText("09:00"));
   fireEvent.click(button("Продолжить"));
-  expect(screen.getAllByDisplayValue("")).toHaveLength(2);
+  expect(screen.getAllByDisplayValue("")).toHaveLength(3);
 });
 it("конфликт сохраняет выбранную дату и контакты, обновляет занятость и сбрасывает старт", async () => {
   await open();
@@ -352,7 +381,10 @@ it("после 404 доступности обновляет каталог и �
   expect(screen.getByDisplayValue("Лена")).toBeDefined();
   expect(screen.getByDisplayValue("guest@example.org")).toBeDefined();
 });
-it("связывает ошибку сервера с полем email", async () => {
+it.each([
+  ["guestEmail", "Email"],
+  ["guestPhone", /Телефон/],
+] as const)("связывает ошибку сервера с полем %s", async (field, label) => {
   await choose();
   server.use(
     http.post("/api/bookings", () =>
@@ -360,15 +392,15 @@ it("связывает ошибку сервера с полем email", async (
         {
           code: "VALIDATION_ERROR",
           message: "Ошибка",
-          errors: [{ field: "guestEmail", message: "Исправьте email" }],
+          errors: [{ field, message: "Исправьте контактные данные" }],
         },
         { status: 400 },
       ),
     ),
   );
   enter();
-  const error = await screen.findByText("Исправьте email");
-  expect(screen.getByLabelText("Email").getAttribute("aria-describedby")).toBe(error.id);
+  const error = await screen.findByText("Исправьте контактные данные");
+  expect(screen.getByLabelText(label).getAttribute("aria-describedby")).toBe(error.id);
 });
 it("при недоступном сервисе повторяет подтверждение с прежним ключом", async () => {
   await choose();
@@ -421,48 +453,63 @@ it.each([
     expect(keys).toEqual([expect.any(String), keys[0]]);
   },
 );
-it("после потери ответа восстанавливает форму и вручную повторяет тот же запрос даже при занятом слоте", async () => {
-  const requests: unknown[] = [];
-  const data = schedule();
-  fill(data.days[0]);
-  await choose();
-  server.use(
-    http.get(endpoint + "/short/availability", () => HttpResponse.json(data)),
-    http.post("/api/bookings", async ({ request }) => {
-      requests.push({
-        key: request.headers.get("Idempotency-Key"),
-        body: await request.text(),
-        saved: sessionStorage.length,
-      });
-      if (requests.length === 1) return HttpResponse.error();
-      return HttpResponse.json(
-        {
-          id: 1,
-          meetingType: short,
-          startAt: "2026-12-30T06:00:00.000Z",
-          endAt: "2026-12-30T06:23:00.000Z",
-          guestName: "Лена",
-          guestEmail: "Guest@example.org",
-        },
-        { status: 201 },
-      );
-    }),
-  );
-  enter();
-  await screen.findByText("Не удалось получить подтверждение записи");
-  expect(requests).toMatchObject([{ saved: 1, key: expect.any(String) }]);
-  cleanup();
-  await open();
-  await screen.findByDisplayValue("Guest@example.org");
-  screen.getByDisplayValue(/Лена/);
-  screen.getByText(/30 декабря.*09:00–09:23/);
-  expect(requests).toHaveLength(1);
-  fireEvent.change(screen.getByLabelText("Имя"), { target: { value: "Лена  " } });
-  fireEvent.click(button("Повторить"));
-  await screen.findByText("Вы записаны на встречу");
-  expect(requests).toEqual([requests[0], requests[0]]);
-  expect(sessionStorage.length).toBe(0);
-});
+it.each([undefined, "+1 (202) 555-0123"])(
+  "после потери ответа восстанавливает телефон %s и вручную повторяет исходный запрос",
+  async (guestPhone) => {
+    const requests: unknown[] = [];
+    const data = schedule();
+    fill(data.days[0]);
+    await choose();
+    server.use(
+      http.get(endpoint + "/short/availability", () => HttpResponse.json(data)),
+      http.post("/api/bookings", async ({ request }) => {
+        requests.push({
+          key: request.headers.get("Idempotency-Key"),
+          body: await request.json(),
+          saved: sessionStorage.length,
+        });
+        if (requests.length === 1) return HttpResponse.error();
+        return HttpResponse.json(
+          {
+            id: 1,
+            meetingType: short,
+            startAt: "2026-12-30T06:00:00.000Z",
+            endAt: "2026-12-30T06:23:00.000Z",
+            guestName: "Лена",
+            guestEmail: "Guest@example.org",
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    if (guestPhone)
+      fireEvent.change(screen.getByLabelText(/Телефон/), { target: { value: guestPhone } });
+    enter();
+    await screen.findByText("Не удалось получить подтверждение записи");
+    expect(requests).toMatchObject([{ saved: 1, key: expect.any(String) }]);
+    expect(requests[0]).toHaveProperty("body", {
+      meetingTypeId: short.id,
+      startAt: "2026-12-30T06:00:00.000Z",
+      guestName: "Лена",
+      guestEmail: "Guest@example.org",
+      ...(guestPhone ? { guestPhone } : {}),
+    });
+    cleanup();
+    await open();
+    await screen.findByDisplayValue("Guest@example.org");
+    screen.getByDisplayValue(/Лена/);
+    expect((screen.getByLabelText(/Телефон/) as HTMLInputElement).value).toBe(guestPhone ?? "");
+    screen.getByText(/30 декабря.*09:00–09:23/);
+    expect(requests).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Имя"), { target: { value: "Лена  " } });
+    if (guestPhone)
+      fireEvent.change(screen.getByLabelText(/Телефон/), { target: { value: "+12025550123" } });
+    fireEvent.click(button("Повторить"));
+    await screen.findByText("Вы записаны на встречу");
+    expect(requests).toEqual([requests[0], requests[0]]);
+    expect(sessionStorage.length).toBe(0);
+  },
+);
 it("предупреждает при изменении данных после 500 и начинает новое подтверждение после конфликта ключа", async () => {
   await choose();
   const keys: (string | null)[] = [];
@@ -480,7 +527,7 @@ it("предупреждает при изменении данных после
   enter();
   await screen.findByText("Не удалось получить подтверждение записи");
   screen.getByText("Повторить");
-  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.org" } });
+  fireEvent.change(screen.getByLabelText(/Телефон/), { target: { value: "+12025550123" } });
   screen.getByText(/запись могла сохраниться/i);
   fireEvent.click(button("Подтвердить"));
   await screen.findByText(/Начните новое подтверждение/);

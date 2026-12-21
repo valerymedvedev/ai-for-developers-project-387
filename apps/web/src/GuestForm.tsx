@@ -4,7 +4,13 @@ import { formatFullDate, formatTime } from "./time";
 import { createBooking } from "./api";
 import type { Booking, MeetingType } from "./generated";
 
-type Contacts = { guestName: string; guestEmail: string };
+const contactFields = {
+  guestName: { label: "Имя", type: "text", required: true },
+  guestEmail: { label: "Email", type: "email", required: true },
+  guestPhone: { label: "Телефон (необязательно)", type: "tel", required: false },
+};
+type ContactField = keyof typeof contactFields;
+type Contacts = Record<ContactField, string>;
 function isFinalBookingError(statusCode: number | undefined, code: string | undefined) {
   if (statusCode === 400)
     return ["VALIDATION_ERROR", "DATE_OUT_OF_RANGE", "INVALID_START_TIME"].includes(code ?? "");
@@ -14,6 +20,12 @@ function isFinalBookingError(statusCode: number | undefined, code: string | unde
 }
 const emailPattern =
   /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+const phonePattern = /^\+[ ()-]*[1-9](?:[ ()-]*[0-9]){6,14}[ ()-]*$/;
+
+function normalizePhone(value = "") {
+  return value.replaceAll(/[ ()-]/g, "");
+}
+
 export function MeetingDetails({
   type,
   start,
@@ -73,12 +85,14 @@ export function GuestForm({
     retry.meetingTypeId === type.id &&
     retry.start === start &&
     retry.guestEmail === contacts.guestEmail.trim() &&
-    retry.guestName === contacts.guestName.trim();
+    retry.guestName === contacts.guestName.trim() &&
+    normalizePhone(retry.guestPhone) === normalizePhone(contacts.guestPhone);
   const [errors, setErrors] = useState<Partial<Contacts>>({});
   async function submit(event: FormEvent) {
     event.preventDefault();
     const guestName = contacts.guestName.trim();
     const guestEmail = contacts.guestEmail.trim();
+    const guestPhone = contacts.guestPhone || undefined;
     const invalid: Partial<Contacts> = {};
     if (!guestName) invalid.guestName = "Введите имя";
     else if ([...guestName].length > 100)
@@ -86,15 +100,33 @@ export function GuestForm({
     if ([...guestEmail].length > 254)
       invalid.guestEmail = "Email должен содержать не более 254 символов";
     else if (!emailPattern.test(guestEmail)) invalid.guestEmail = "Введите корректный email";
+    if (guestPhone && !phonePattern.test(guestPhone))
+      invalid.guestPhone =
+        "Введите международный номер с + и 7–15 цифрами, начиная с ненулевой цифры";
     setErrors(invalid);
-    if (pending || invalid.guestName || invalid.guestEmail) return;
+    if (pending || Object.keys(invalid).length) return;
     setPending(true);
     setMessage("");
-    const key = same ? retry.key : crypto.randomUUID();
-    remember({ key, meetingTypeId: type.id, start, guestName, guestEmail });
+    const operation = same
+      ? retry
+      : {
+          key: crypto.randomUUID(),
+          meetingTypeId: type.id,
+          start,
+          guestName,
+          guestEmail,
+          guestPhone,
+        };
+    remember(operation);
     const result = await createBooking(
-      { meetingTypeId: type.id, startAt: new Date(start), guestName, guestEmail },
-      key,
+      {
+        meetingTypeId: operation.meetingTypeId,
+        startAt: new Date(operation.start),
+        guestName: operation.guestName,
+        guestEmail: operation.guestEmail,
+        guestPhone: operation.guestPhone,
+      },
+      operation.key,
     );
     setPending(false);
     if (result.status === "created") {
@@ -116,9 +148,9 @@ export function GuestForm({
     if (result.details?.code === "VALIDATION_ERROR") {
       const fields: Partial<Contacts> = {};
       for (const { field, message } of result.details.errors ?? []) {
-        if (field === "guestName" || field === "guestEmail") fields[field] = message;
+        if (Object.hasOwn(contactFields, field)) fields[field as ContactField] = message;
       }
-      if (fields.guestName || fields.guestEmail) return setErrors(fields);
+      if (Object.keys(fields).length) return setErrors(fields);
       return setMessage(result.details.message);
     }
     if (result.details?.code === "MEETING_TYPE_NOT_FOUND") return missingType();
@@ -139,18 +171,20 @@ export function GuestForm({
         end={start + type.durationMinutes * 60000}
         timeZone={timeZone}
       />
-      <p className="warning">Имя и email будут публичными. Используйте вымышленные данные.</p>
+      <p className="warning">
+        Демо публичное: контакты доступны всем посетителям. Используйте только вымышленные данные.
+      </p>
       <form noValidate onSubmit={submit}>
-        {(["guestName", "guestEmail"] as const).map((field) => (
+        {(Object.keys(contactFields) as ContactField[]).map((field) => (
           <div key={field}>
-            <label htmlFor={field}>{field === "guestName" ? "Имя" : "Email"}</label>
+            <label htmlFor={field}>{contactFields[field].label}</label>
             <input
               disabled={pending}
               id={field}
               aria-invalid={!!errors[field]}
               aria-describedby={errors[field] ? field + "Error" : undefined}
-              type={field === "guestName" ? "text" : "email"}
-              required
+              type={contactFields[field].type}
+              required={contactFields[field].required}
               value={contacts[field]}
               onChange={(e) => onChange({ ...contacts, [field]: e.target.value })}
             />

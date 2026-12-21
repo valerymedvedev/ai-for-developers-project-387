@@ -45,10 +45,15 @@ export function initialize(db: DatabaseSync) {
       guest_name TEXT NOT NULL CHECK(length(guest_name) BETWEEN 1 AND 100 AND trim(guest_name, ${whitespace}) <> ''),
       guest_email TEXT NOT NULL CHECK(length(guest_email) BETWEEN 1 AND 254 AND trim(guest_email, ${whitespace}) <> ''),
       idempotency_key TEXT NOT NULL UNIQUE CHECK(length(idempotency_key)=36 AND trim(idempotency_key, ${whitespace}) <> ''),
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      guest_phone TEXT
     ) STRICT;
     CREATE INDEX IF NOT EXISTS bookings_start ON bookings(start_at);
     CREATE INDEX IF NOT EXISTS bookings_type ON bookings(meeting_type_id);`);
+    const phoneColumn = db
+      .prepare("SELECT 1 FROM pragma_table_info('bookings') WHERE name='guest_phone'")
+      .get();
+    if (!phoneColumn) db.exec("ALTER TABLE bookings ADD COLUMN guest_phone TEXT");
     if (!existing) {
       const insert = db.prepare(
         "INSERT INTO meeting_types(id,name,duration_minutes,created_at) VALUES (?,?,?,?)",

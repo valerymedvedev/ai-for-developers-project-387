@@ -12,6 +12,30 @@ async function choose(page: Page, type: RegExp, time: string, name: string, emai
   await page.getByLabel("Email", { exact: true }).fill(email);
 }
 
+test("гость записывается с телефоном и без него, владелец видит ссылку только при наличии номера", async ({
+  page,
+}) => {
+  await choose(page, /Знакомство/, "10:00", "Аня", "anna@example.org");
+  await expect(page.getByText(/демо публичное.*только вымышленные/i)).toBeVisible();
+  await page.getByLabel(/Телефон/).fill("+1 (202) 555-0123");
+  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(page.getByRole("heading", { name: "Вы записаны на встречу" })).toBeVisible();
+
+  await choose(page, /Консультация/, "11:00", "Иван", "ivan@example.org");
+  await page.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(page.getByRole("heading", { name: "Вы записаны на встречу" })).toBeVisible();
+  await page.getByRole("link", { name: "Владельцу" }).click();
+
+  const withPhone = page.getByRole("article").filter({ hasText: "anna@example.org" });
+  await expect(withPhone.getByRole("link", { name: "+12025550123" })).toHaveAttribute(
+    "href",
+    "tel:+12025550123",
+  );
+  const withoutPhone = page.getByRole("article").filter({ hasText: "ivan@example.org" });
+  await expect(withoutPhone).toBeVisible();
+  await expect(withoutPhone.getByRole("link")).toHaveCount(0);
+});
+
 test("два гостя выбирают пересекающиеся интервалы и подтверждают соседние встречи", async ({
   page,
   browser,

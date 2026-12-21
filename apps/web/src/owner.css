@@ -151,6 +151,12 @@ header .brand {
   margin: 8px 8px 8px 0;
   display: inline-block;
 }
+.agenda article a {
+  text-decoration: underline;
+}
+.agenda article a:focus-visible {
+  outline-color: currentColor;
+}
 .agenda .current {
   background: #106658;
   color: white;

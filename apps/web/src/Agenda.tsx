@@ -152,7 +152,7 @@ function Meetings({
   return Array.from(groups, ([label, bookings]) => (
     <div key={label}>
       <h2>{label}</h2>
-      {bookings.map(({ id, startAt, endAt, guestName, guestEmail, meetingType }) => {
+      {bookings.map(({ id, startAt, endAt, guestName, guestEmail, guestPhone, meetingType }) => {
         const state =
           now >= endAt.getTime() ? "past" : now >= startAt.getTime() ? "current" : "future";
         return (
@@ -171,6 +171,11 @@ function Meetings({
             <small>{meetingType.durationMinutes} мин</small>
             <div>{guestName}</div>
             <div>{guestEmail}</div>
+            {guestPhone && (
+              <div>
+                <a href={`tel:${guestPhone}`}>{guestPhone}</a>
+              </div>
+            )}
           </article>
         );
       })}

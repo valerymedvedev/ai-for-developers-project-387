@@ -141,6 +141,9 @@ model CreateBookingRequest {
   meetingTypeId: string;
   startAt: utcDateTime;
   ...Guest;
+  /** Optional international guest phone. An empty string means no phone. */
+  @pattern("^(?:\\+[ ()-]*[1-9](?:[ ()-]*[0-9]){6,14}[ ()-]*)?$")
+  guestPhone?: string;
 }
 
 model MeetingTypeSummary {
@@ -153,6 +156,9 @@ model Booking {
   startAt: utcDateTime;
   endAt: utcDateTime;
   ...Guest;
+  /** Normalized international guest phone, present only when provided. */
+  @pattern("^\\+[1-9][0-9]{6,14}$")
+  guestPhone?: string;
 }
 
 @tag("Bookings")

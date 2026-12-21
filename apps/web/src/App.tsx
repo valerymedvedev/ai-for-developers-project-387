@@ -81,6 +81,7 @@ function BookingPage() {
   const [contacts, setContacts] = useState({
     guestName: retry?.guestName ?? "",
     guestEmail: retry?.guestEmail ?? "",
+    guestPhone: retry?.guestPhone ?? "",
   });
   const [typeId, setTypeId] = useState<string | undefined>(retry?.meetingTypeId);
   const { result, reload: refreshCatalog } = useMeetingTypes();
@@ -121,7 +122,7 @@ function BookingPage() {
             className="action"
             onClick={() => {
               setBooking(undefined);
-              setContacts({ guestName: "", guestEmail: "" });
+              setContacts({ guestName: "", guestEmail: "", guestPhone: "" });
               setTypeId(undefined);
             }}
           >

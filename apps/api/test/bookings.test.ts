@@ -71,6 +71,80 @@ test("creates a booking with exact end and normalized contacts", async () => {
     guestEmail: "Guest@example.com",
   });
 });
+
+test("publishes optional, non-null phone fields for create requests and booking responses", async () => {
+  const response = await fetch((await app.getUrl()) + "/api/openapi.json");
+  expect(response.status).toBe(200);
+  const { schemas } = (await response.json()).components;
+  for (const model of [schemas.CreateBookingRequest, schemas.Booking]) {
+    expect(model.required).not.toContain("guestPhone");
+    expect(model.properties.guestPhone).toMatchObject({ type: "string" });
+    expect(model.properties.guestPhone.nullable).not.toBe(true);
+  }
+});
+
+test("replays formatted and canonical phones as the same booking, including after reopening", async () => {
+  const key = randomUUID();
+  const original = await book(201, { ...input, guestPhone: "+1 (202) 555-0123" }, key);
+  expect(original.guestPhone).toBe("+12025550123");
+  await app.close();
+  app = await createApplication(path);
+  await app.listen(0, "127.0.0.1");
+
+  expect(await book(201, { ...input, guestPhone: "+12025550123" }, key)).toEqual(original);
+  for (const change of [{ guestPhone: "+12025550124" }, {}]) {
+    expect(await book(409, { ...input, ...change }, key)).toMatchObject({
+      code: "IDEMPOTENCY_KEY_REUSED",
+    });
+  }
+  const upcoming = await fetch((await app.getUrl()) + "/api/bookings/upcoming");
+  expect(upcoming.status).toBe(200);
+  expect((await upcoming.json()).bookings).toEqual([original]);
+});
+
+test.each(["+1234567", "+123456789012345"])("accepts a boundary-length phone %s", async (phone) => {
+  expect(await book(201, { ...input, guestPhone: phone })).toMatchObject({ guestPhone: phone });
+});
+
+test("missing and empty phones replay without a phone in the response", async () => {
+  const key = randomUUID();
+  const original = await book(201, { ...input, guestPhone: "" }, key);
+  expect(original).not.toHaveProperty("guestPhone");
+  expect(await book(201, input, key)).toEqual(original);
+  expect(await book(409, { ...input, guestPhone: "+1234567" }, key)).toMatchObject({
+    code: "IDEMPOTENCY_KEY_REUSED",
+  });
+  const upcoming = await fetch((await app.getUrl()) + "/api/bookings/upcoming");
+  expect(upcoming.status).toBe(200);
+  expect((await upcoming.json()).bookings).toEqual([original]);
+});
+
+test("rejects invalid phones before creating a booking or consuming its key", async () => {
+  const key = randomUUID();
+  for (const guestPhone of [
+    null,
+    1234567,
+    "1234567",
+    "+123456",
+    "+1234567890123456",
+    "+0 (123) 4567",
+    "+12025550123x",
+    "+1202+5550123",
+    "+1202.555.0123",
+    "+12025550123\n",
+    "+1202\t5550123",
+    " +12025550123",
+    "() -",
+  ]) {
+    expect(await book(400, { ...input, guestPhone }, key)).toMatchObject({
+      code: "VALIDATION_ERROR",
+      errors: [{ field: "guestPhone", message: expect.stringContaining("+") }],
+    });
+  }
+  expect(count()).toBe(0);
+  await book(201, input, key);
+});
+
 test("replays by instant after restart and midnight and checks changed data before type or date", async () => {
   const key = randomUUID();
   const original = await book(201, input, key);

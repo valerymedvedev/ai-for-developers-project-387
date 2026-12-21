@@ -4,6 +4,7 @@ export type PendingBooking = {
   start: number;
   guestName: string;
   guestEmail: string;
+  guestPhone?: string;
 };
 const storageKey = "calendar.pendingBooking";
 export function restoreBooking(): PendingBooking | undefined {
@@ -15,6 +16,7 @@ export function restoreBooking(): PendingBooking | undefined {
       typeof saved.meetingTypeId === "string" &&
       typeof saved.guestName === "string" &&
       typeof saved.guestEmail === "string" &&
+      (saved.guestPhone === undefined || typeof saved.guestPhone === "string") &&
       typeof saved.start === "number" &&
       Number.isFinite(+new Date(saved.start))
     )
