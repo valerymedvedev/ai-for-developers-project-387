@@ -153,54 +153,80 @@ it("применяет и сбрасывает фильтры расписани
   expect(screen.getAllByRole("article")).toHaveLength(3);
 });
 
-it("показывает ошибку телефонного фильтра у поля и позволяет исправить запрос", async () => {
-  const booking = {
-    id: 1,
-    meetingType: introType,
-    startAt: "2027-01-01T09:30:00Z",
-    endAt: "2027-01-01T10:00:00Z",
-    guestName: "Нина",
-    guestEmail: "nina@example.org",
-    guestPhone: "+12025550123",
-  };
-  server.use(
-    http.get(endpoint, ({ request }) => {
-      switch (new URL(request.url).searchParams.get("phone")) {
-        case null:
-        case "0123":
-          return HttpResponse.json({ ...empty, bookings: [booking] });
-        case "  ":
-          return HttpResponse.json(
-            {
-              code: "VALIDATION_ERROR",
-              message: "Проверьте данные запроса",
-              errors: [{ field: "phone", message: "Введите хотя бы одну цифру" }],
-            },
-            { status: 400 },
-          );
-        default:
-          return HttpResponse.error();
-      }
-    }),
-  );
+it.each([
+  { reason: "нет цифр", malformed: "  " },
+  { reason: "плюс не в начале", malformed: "01+23" },
+])(
+  "показывает ошибку телефонного фильтра у поля ($reason) и позволяет исправить запрос",
+  async ({ malformed }) => {
+    const booking = {
+      id: 1,
+      meetingType: introType,
+      startAt: "2027-01-01T09:30:00Z",
+      endAt: "2027-01-01T10:00:00Z",
+      guestName: "Нина",
+      guestEmail: "nina@example.org",
+      guestPhone: "+12025550123",
+    };
+    const otherBooking = {
+      id: 2,
+      meetingType: callType,
+      startAt: "2027-01-01T10:00:00Z",
+      endAt: "2027-01-01T10:23:00Z",
+      guestName: "Иван",
+      guestEmail: "ivan@example.org",
+    };
+    const message =
+      "Введите хотя бы одну цифру. Допустимы пробелы, скобки, дефисы и один + в начале";
+    const received: (string | null)[] = [];
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        const phone = new URL(request.url).searchParams.get("phone");
+        received.push(phone);
+        switch (phone) {
+          case null:
+            return HttpResponse.json({ ...empty, bookings: [booking, otherBooking] });
+          case "0123":
+            return HttpResponse.json({ ...empty, bookings: [booking] });
+          case malformed:
+            return HttpResponse.json(
+              {
+                code: "VALIDATION_ERROR",
+                message: "Проверьте данные запроса",
+                errors: [{ field: "phone", message }],
+              },
+              { status: 400 },
+            );
+          default:
+            return HttpResponse.error();
+        }
+      }),
+    );
 
-  openOwner();
-  await screen.findByText(booking.guestEmail);
-  const phone = screen.getByRole("textbox", { name: "Фрагмент телефона" }) as HTMLInputElement;
-  const apply = screen.getByRole("button", { name: "Применить" });
+    openOwner();
+    await screen.findByText(otherBooking.guestEmail);
+    const phone = screen.getByRole("textbox", { name: "Фрагмент телефона" }) as HTMLInputElement;
+    const apply = screen.getByRole("button", { name: "Применить" });
 
-  fireEvent.change(phone, { target: { value: "  " } });
-  fireEvent.click(apply);
-  expect((await screen.findByRole("alert")).textContent).toBe("Введите хотя бы одну цифру");
-  expect(phone.getAttribute("aria-invalid")).toBe("true");
-  expect(phone.value).toBe("  ");
-  expect(screen.queryByRole("article")).toBeNull();
+    fireEvent.change(phone, { target: { value: malformed } });
+    fireEvent.click(apply);
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(received).toEqual([null, malformed]);
+    expect(screen.getByRole("textbox", { name: "Фрагмент телефона", description: message })).toBe(
+      phone,
+    );
+    expect(phone.getAttribute("aria-invalid")).toBe("true");
+    expect(phone.value).toBe(malformed);
+    expect(screen.queryByRole("article")).toBeNull();
 
-  fireEvent.change(phone, { target: { value: "0123" } });
-  fireEvent.click(apply);
-  await screen.findByText(booking.guestEmail);
-  expect(screen.queryByRole("alert")).toBeNull();
-});
+    fireEvent.change(phone, { target: { value: "0123" } });
+    fireEvent.click(apply);
+    await screen.findByText(booking.guestEmail);
+    expect(received).toEqual([null, malformed, "0123"]);
+    expect(screen.queryByText(otherBooking.guestEmail)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 it("по часам сервера переключает соседние встречи и скрывает вчерашние в полночь без запросов", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
