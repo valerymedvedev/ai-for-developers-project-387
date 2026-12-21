@@ -69,6 +69,69 @@ test("владелец находит запись по телефону и ви
   await expect(withPhone).toHaveCount(0);
 });
 
+test("владелец применяет три фильтра одновременно и возвращает полное расписание", async ({
+  page,
+}) => {
+  const matchingEmail = "match-guest@example.org";
+  const matchingPhone = "+1 (202) 555-0123";
+  const bookings = [
+    { type: /Знакомство/, interval: "09:00–09:30", email: matchingEmail, phone: matchingPhone },
+    { type: /Консультация/, interval: "10:00–11:00", email: matchingEmail, phone: matchingPhone },
+    {
+      type: /Знакомство/,
+      interval: "11:00–11:30",
+      email: "other-guest@example.org",
+      phone: matchingPhone,
+    },
+    {
+      type: /Знакомство/,
+      interval: "12:00–12:30",
+      email: matchingEmail,
+      phone: "+1 (202) 555-0199",
+    },
+    { type: /Знакомство/, interval: "13:00–13:30", email: matchingEmail },
+  ];
+
+  for (const { type, interval, email, phone } of bookings) {
+    const [start] = interval.split("–");
+    await choose(page, type, start, "Нина", email);
+    if (phone) await page.getByLabel(/Телефон/).fill(phone);
+    await page.getByRole("button", { name: "Подтвердить" }).click();
+    await expect(page.getByRole("heading", { name: "Вы записаны на встречу" })).toBeVisible();
+  }
+  await page.getByRole("link", { name: "Владельцу" }).click();
+
+  const articles = page.getByRole("article");
+  const typeFilter = page.getByLabel("Тип встречи", { exact: true });
+  const emailFilter = page.getByLabel("Фрагмент email");
+  const phoneFilter = page.getByLabel("Фрагмент телефона");
+  const apply = page.getByRole("button", { name: "Применить" });
+  await expect(articles).toHaveCount(bookings.length);
+
+  await typeFilter.selectOption("intro");
+  await emailFilter.fill("MATCH-GUEST");
+  await phoneFilter.fill("(555) 012");
+  await apply.click();
+  // Each single-criterion mismatch adds an extra card if that criterion is ignored.
+  await expect(articles).toHaveCount(1);
+  await expect(articles.getByText("09:00–09:30", { exact: true })).toBeVisible();
+
+  await emailFilter.fill("OTHER-GUEST");
+  await phoneFilter.fill("(555) 019");
+  await apply.click();
+  await expect(page.getByText("Встречи по заданным фильтрам не найдены")).toBeVisible();
+  await expect(articles).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Сбросить" }).click();
+  await expect(typeFilter).toHaveValue("");
+  await expect(emailFilter).toHaveValue("");
+  await expect(phoneFilter).toHaveValue("");
+  await expect(articles).toHaveCount(bookings.length);
+  for (const { interval } of bookings) {
+    await expect(articles.getByText(interval, { exact: true })).toBeVisible();
+  }
+});
+
 test("два гостя выбирают пересекающиеся интервалы и подтверждают соседние встречи", async ({
   page,
   browser,
