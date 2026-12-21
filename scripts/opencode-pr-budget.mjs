@@ -42,8 +42,9 @@ export async function listPages(api, path, field) {
   const seen = new Set();
   let total;
   const perPage = 100;
+  const separator = path.includes("?") ? "&" : "?";
   for (let page = 1; ; page++) {
-    const response = await api(`${path}?per_page=${perPage}&page=${page}`);
+    const response = await api(`${path}${separator}per_page=${perPage}&page=${page}`);
     const batch = field ? response?.[field] : response;
     requireHistory(Array.isArray(batch) && batch.length <= perPage, `invalid page ${page}: ${path}`);
     if (field) {

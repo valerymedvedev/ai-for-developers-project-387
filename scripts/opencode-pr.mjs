@@ -81,7 +81,7 @@ export async function publishResult(api, number, body) {
     throw new Error("GitHub did not confirm the PR comment");
 }
 
-function git(cwd, args, options = {}) {
+export function git(cwd, args, options = {}) {
   const value = execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
     cwd,
     encoding: "utf8",
@@ -93,7 +93,7 @@ function git(cwd, args, options = {}) {
   return typeof value === "string" ? value.trimEnd() : value;
 }
 
-function checkedFile(path, limit) {
+export function checkedFile(path, limit) {
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.size > limit) throw new Error("Invalid result file");
   return readFileSync(path);
@@ -110,7 +110,7 @@ function sensitivePath(path) {
   );
 }
 
-function checkSensitiveContent(content, providerKey) {
+export function checkSensitiveContent(content, providerKey) {
   const text = content.toString("utf8");
   if (
     (providerKey && content.includes(providerKey)) ||
@@ -119,7 +119,7 @@ function checkSensitiveContent(content, providerKey) {
   ) throw new Error("OpenCode result contains a database or a credential");
 }
 
-function validateStagedChanges(cwd, head, env, providerKey) {
+export function validateStagedChanges(cwd, head, env, providerKey) {
   const raw = git(cwd, ["diff", "--cached", "--raw", "--no-renames", "--no-abbrev",
     "--ignore-submodules=none", "-z", head], { env });
   if (!raw) return;

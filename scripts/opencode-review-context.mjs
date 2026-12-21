@@ -1,7 +1,10 @@
 export const trustedAuthor = "valerymedvedev";
 
-const maxDiff = 65_000;
-const maxSources = 8;
+const KiB = 1024;
+const diffBudget = 112 * KiB;
+const sourceBudget = 72 * KiB;
+const requirementsBudget = 112 * KiB;
+const maxSources = 12;
 const mergeChecks = ["pr-check", "pr-e2e", "pr-docker"];
 const secretPath = /(?:^|\/)(?:\.env[^/]*|[^/]+\.(?:pem|key|p12|sqlite[^/]*|db))$/iu;
 const issueUrl =
@@ -30,6 +33,22 @@ function bounded(text, limit, omissions, name) {
   return text.slice(0, limit);
 }
 
+function textBudget(total, omissions) {
+  let remaining = total;
+  return (text, perFile, name) => {
+    if (typeof text !== "string" || !text.length) return "";
+    const bytes = Buffer.from(text);
+    let end = Math.min(perFile, remaining, bytes.length);
+    if (end < bytes.length) {
+      omissions.push(`Сокращён материал: ${name}.`);
+      // Never split the UTF-8 encoding of a character at a quota boundary.
+      while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
+    }
+    remaining -= end;
+    return end === bytes.length ? text : bytes.toString("utf8", 0, end);
+  };
+}
+
 function optional(read, omissions, what) {
   try {
     return read();
@@ -54,7 +73,7 @@ function field(body, name) {
   );
 }
 
-function references(text, repo) {
+export function references(text, repo) {
   const full = [...text.matchAll(/https?:\/\/[^\s<>()\]]+/gu)]
     .map(([url]) => url.replace(/[.,;]+$/u, "").match(issueUrl))
     .filter((match) => match?.[1].toLowerCase() === repo.toLowerCase());
@@ -84,6 +103,7 @@ function collectRequirements(api, repo, body, files, omissions) {
     fields.every((value) => /не применимо\s*[-—:]\s*\S/iu.test(value));
   if (infrastructure) return { kind: "infrastructure", reasons: fields };
 
+  const takeRequirement = textBudget(requirementsBudget, omissions);
   function getIssue(number, kind) {
     if (!number) return undefined;
     const issue = optional(() => api(`${root}/issues/${number}`), omissions, `${kind} #${number}`);
@@ -100,11 +120,10 @@ function collectRequirements(api, repo, body, files, omissions) {
       title: issue.title,
       url: issue.html_url,
       state: issue.state,
-      body: bounded(
+      body: takeRequirement(
         issue.body,
-        kind === "спецификация" ? 16_000 : 5000,
-        omissions,
-        `Issue #${number}`,
+        kind === "спецификация" ? 64 * KiB : 32 * KiB,
+        `${kind} #${number}`,
       ),
     };
   }
@@ -113,19 +132,11 @@ function collectRequirements(api, repo, body, files, omissions) {
   const specIds = references(specification, repo).issues;
   const ticketIds = references(tickets, repo).issues;
   const approvalRefs = references(approval, repo).approvals;
-  const issue = getIssue(originalIds.length === 1 ? originalIds[0] : undefined, "обращение");
   const spec = getIssue(specIds.length === 1 ? specIds[0] : undefined, "спецификация");
-  const linkedTickets = ticketIds
-    .slice(0, 6)
-    .map((id) => getIssue(id, "тикет"))
-    .filter(Boolean);
+  const issue = getIssue(originalIds.length === 1 ? originalIds[0] : undefined, "обращение");
   if (!issue)
     omissions.push("В шаблоне не подтверждена ссылка на исходное Issue этого репозитория.");
   if (!spec) omissions.push("В шаблоне не подтверждена ссылка на спецификацию этого репозитория.");
-  if (!linkedTickets.length || linkedTickets.length !== ticketIds.length) {
-    omissions.push("Тикеты этого репозитория отсутствуют или доступны не полностью.");
-  }
-
   const ref = approvalRefs.length === 1 ? approvalRefs[0] : undefined;
   let verifiedApproval;
   if (issue && ref?.issue === String(issue.number)) {
@@ -141,10 +152,22 @@ function collectRequirements(api, repo, body, files, omissions) {
       String(comment.id) === ref.id &&
       comment.issue_url === `https://api.github.com/${root}/issues/${ref.issue}`
     ) {
-      verifiedApproval = commentView(comment, omissions);
+      verifiedApproval = {
+        id: comment.id,
+        author: comment.user.login,
+        url: comment.html_url,
+        body: takeRequirement(comment.body, 32 * KiB, `согласование #${ref.id}`),
+      };
     }
   }
   if (!verifiedApproval) omissions.push("Не подтверждено согласование владельца в исходном Issue.");
+  const linkedTickets = ticketIds
+    .slice(0, 6)
+    .map((id) => getIssue(id, "тикет"))
+    .filter(Boolean);
+  if (!linkedTickets.length || linkedTickets.length !== ticketIds.length) {
+    omissions.push("Тикеты этого репозитория отсутствуют или доступны не полностью.");
+  }
   return {
     kind: "product-or-unspecified",
     issue,
@@ -166,7 +189,8 @@ function collectChanges(api, root, pr, omissions) {
       `Список изменений неполон: GitHub сообщил о ${pr.changed_files} файлах, в контексте доступно не более 100.`,
     );
   }
-  let remainingDiff = maxDiff;
+  const takeDiff = textBudget(diffBudget, omissions);
+  const candidates = [];
   const files = listed.slice(0, 100).map((file) => {
     const path = file.filename;
     const item = { path, previousPath: file.previous_filename, status: file.status };
@@ -176,22 +200,25 @@ function collectChanges(api, root, pr, omissions) {
     }
     const patch = file.patch ?? "";
     const lines = patch.split("\n");
-    if (
-      !patch ||
-      lines.filter((line) => line.startsWith("+")).length !== file.additions ||
-      lines.filter((line) => line.startsWith("-")).length !== file.deletions
-    ) {
-      if (file.changes > 0 || file.status !== "renamed")
-        omissions.push(`Diff отсутствует или неполон: ${path}.`);
-    }
-    item.diff = bounded(patch, Math.min(24_000, remainingDiff), omissions, `diff ${path}`);
-    remainingDiff -= item.diff.length;
+    const complete = Boolean(
+      patch &&
+      lines.filter((line) => line.startsWith("+")).length === file.additions &&
+      lines.filter((line) => line.startsWith("-")).length === file.deletions,
+    );
+    if (!complete && (file.changes > 0 || file.status !== "renamed"))
+      omissions.push(`Diff отсутствует или неполон: ${path}.`);
+    item.diff = takeDiff(patch, 64 * KiB, `diff ${path}`);
+    // A fully transmitted addition already contains its complete source.
+    if (patch && !(complete && file.status === "added" && item.diff === patch)) candidates.push(item);
     return item;
   });
-  const candidates = files.filter(({ diff }) => diff);
+  const takeSource = textBudget(sourceBudget, omissions);
+  // Keep the contract and the affected implementation ahead of supporting docs.
+  const priority = ({ path }) => Number(/^(?:contract\/|apps\/[^/]+\/src\/)/u.test(path));
+  candidates.sort((a, b) => priority(b) - priority(a));
   if (candidates.length > maxSources) {
     omissions.push(
-      `Полные исходники запрошены для первых ${maxSources} изменённых текстовых файлов.`,
+      `Исходники запрошены не более чем для ${maxSources} из ${candidates.length} изменённых файлов.`,
     );
   }
   for (const file of candidates.slice(0, maxSources)) {
@@ -213,7 +240,7 @@ function collectChanges(api, root, pr, omissions) {
       typeof source.content === "string"
     ) {
       const text = Buffer.from(source.content, "base64").toString("utf8");
-      file.source = bounded(text, 4400, omissions, `исходник ${file.path}`);
+      file.source = takeSource(text, 24 * KiB, `исходник ${file.path}`);
       file.sourceSha = sha;
     } else if (source) {
       omissions.push(`Текст исходника не получен: ${file.path}.`);

@@ -113,6 +113,11 @@ function fixture(t) {
   function api(path, options) {
     const [key, query] = path.split("?");
     requests.push({ key, query, options });
+    const source = controls.sources?.get(key);
+    if (source !== undefined) {
+      assert.equal(query, `ref=${headSha}`);
+      return { type: "file", encoding: "base64", content: Buffer.from(source).toString("base64") };
+    }
     switch (key) {
       case endpoint:
         controls.beforeRead?.(pr);
@@ -136,7 +141,7 @@ function fixture(t) {
         return {
           number: id,
           title: `Issue ${id}`,
-          body: id === 102 && controls.specBody ? controls.specBody : `Требования ${id}`,
+          body: (id === 102 ? controls.specBody : controls.issueBodies?.[id]) ?? `Требования ${id}`,
           html_url: `${ghUrl}/issues/${id}`,
           repository_url: `https://api.github.com/${root}`,
           state: "open",
@@ -147,7 +152,7 @@ function fixture(t) {
           id: 601,
           user: { login: controls.approvalUser, type: "User" },
           author_association: "OWNER",
-          body: "Согласовано.",
+          body: controls.approvalBody ?? "Согласовано.",
           issue_url: `https://api.github.com/${root}/issues/${controls.approvalIssue}`,
         };
       case `${root}/actions/workflows/check.yml/runs`:
@@ -354,6 +359,62 @@ for (const [name, modify] of [
     assert.ok(f.context().omissions.some((item) => item.includes("Не подтверждено согласование")));
   });
 }
+
+test("transfers an approved specification beyond the former 16000-unit cap without loss", (t) => {
+  const f = fixture(t);
+  const specification = "Критерий приёмки «часы и запись».\n".repeat(560) + "Последнее обязательное требование.";
+  assert.ok(specification.length > 17_796);
+  f.controls.specBody = specification;
+  f.run("prepare");
+  const { requirements, omissions } = f.context();
+  assert.equal(requirements.specification.body.length, specification.length);
+  assert.equal(requirements.specification.body, specification);
+  assert.ok(!omissions.some((entry) => entry.includes("спецификация #102")));
+});
+
+test("transfers approval, ticket bodies, product diffs and source across verified parts", (t) => {
+  const f = fixture(t);
+  const approval = "Утверждённое решение: сохранение старых записей.\n".repeat(80);
+  const ticket = "Критерий: ошибка фильтра не возвращает полное расписание.\n".repeat(120);
+  f.controls.approvalBody = approval;
+  f.controls.issueBodies = { 103: ticket, 104: `${ticket}\nГраница дня по Москве.` };
+  const paths = ["contract/main.tsp", "apps/api/src/bookings.service.ts"];
+  const lines = Array.from({ length: 270 }, (_, i) =>
+    `+// ${i}: фильтрация по типу, телефону и email сохраняет порядок и время по Москве`);
+  const patch = ["@@ -1 +1,271 @@", " unchanged()", ...lines].join("\n");
+  const source = "function validate(input) { return input ?? \"не задано\"; }\n".repeat(230);
+  f.controls.sources = new Map(paths.map((path) => [`${root}/contents/${path}`, source]));
+  f.files.splice(0, 1, ...paths.map((filename) => ({
+    filename, status: "modified", patch, changes: 270, additions: 270, deletions: 0,
+  })));
+  f.pr.changed_files = paths.length;
+  assert.ok(Buffer.byteLength(patch) > 24_000);
+  assert.ok(Buffer.byteLength(source) > 4400);
+  f.run("prepare");
+  const { context, manifest, receipts } = readMaterials(f.directory());
+  assert.equal(context.requirements.approval.body, approval);
+  assert.deepEqual(context.requirements.tickets.map(({ body }) => body), Object.values(f.controls.issueBodies));
+  assert.deepEqual(context.files.map(({ diff, source }) => [diff, source]), [[patch, source], [patch, source]]);
+  assert.deepEqual(context.omissions, []);
+  assert.ok(manifest.parts.filter(({ section }) => section === "changes").length > 2);
+  assert.equal(new Set(receipts).size, manifest.parts.length);
+  t.diagnostic(`${manifest.parts.reduce((sum, { bytes }) => sum + bytes, 0)} UTF-8 bytes, ${manifest.parts.length} receipt-verified parts`);
+});
+
+test("keeps the review incomplete when text exceeds a finite UTF-8 quota", (t) => {
+  const f = fixture(t);
+  f.controls.specBody = "x" + "🙂".repeat(18_000);
+  f.run("prepare");
+  const { requirements, omissions } = f.context();
+  const body = requirements.specification.body;
+  assert.ok(Buffer.byteLength(body) <= 64 * 1024);
+  assert.equal(body, f.controls.specBody.slice(0, body.length));
+  assert.ok(!body.includes("\uFFFD"));
+  assert.ok(omissions.some((entry) => entry.includes("спецификация #102")));
+  f.write({ findings: [], unverified: [], risks: [] });
+  f.run("publish");
+  assert.match(f.comments.at(-1).body, /Ревью неполное/u);
+});
 
 test("does not follow external links or treat another repository's issue as local", (t) => {
   const f = fixture(t);

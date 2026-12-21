@@ -528,7 +528,7 @@ test("validates a patch in a bare repository and rejects a normal push after a b
 
 test("workflow shares the PR lock and only exposes a model step after an Actions admission", () => {
   const workflow = readFileSync(new URL("../.github/workflows/opencode.yml", import.meta.url), "utf8");
-  assert.match(workflow, /group: .*format\('opencode-pr-budget-\{0\}', github\.event\.issue\.number \|\| github\.event\.pull_request\.number\)/u);
+  assert.match(workflow, /group: [^\n]*(?:\n[ \t]+)?[^\n]*format\('opencode-pr-budget-\{0\}', github\.event\.issue\.number \|\| github\.event\.pull_request\.number\)/u);
   assert.match(workflow, /cancel-in-progress: false/u);
   assert.match(workflow, /github\.event_name == 'issue_comment' && !github\.event\.issue\.pull_request/u);
   assert.ok(workflow.includes(`name: ${ADMISSION_STEP}`));

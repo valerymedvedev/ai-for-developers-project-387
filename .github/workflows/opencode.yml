@@ -10,7 +10,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ (github.event.issue.pull_request || github.event.pull_request) && github.event.comment.user.type == 'User' && github.event.comment.user.login == 'valerymedvedev' && (startsWith(github.event.comment.body, '/oc ') || startsWith(github.event.comment.body, '/opencode ')) && format('opencode-pr-budget-{0}', github.event.issue.number || github.event.pull_request.number) || format('opencode-run-{0}', github.run_id) }}
+  group: >-
+    ${{ (github.event.issue.pull_request || github.event.pull_request) && github.event.comment.user.type == 'User' && github.event.comment.user.login == 'valerymedvedev' && (startsWith(github.event.comment.body, '/oc ') || startsWith(github.event.comment.body, '/opencode ')) && format('opencode-pr-budget-{0}', github.event.issue.number || github.event.pull_request.number)
+    || (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.user.login == 'valerymedvedev' && (startsWith(github.event.comment.body, '/oc implement-spec ') || startsWith(github.event.comment.body, '/opencode implement-spec '))) && format('opencode-implement-{0}', github.event.issue.number)
+    || format('opencode-run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -19,6 +22,10 @@ jobs:
       github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
       github.event.comment.user.type == 'User' &&
       github.event.comment.user.login == 'valerymedvedev' &&
+      !startsWith(github.event.comment.body, '/oc implement-spec ') &&
+      !startsWith(github.event.comment.body, '/opencode implement-spec ') &&
+      github.event.comment.body != '/oc implement-spec' &&
+      github.event.comment.body != '/opencode implement-spec' &&
       (startsWith(github.event.comment.body, '/oc ') || startsWith(github.event.comment.body, '/opencode '))
     concurrency:
       group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
@@ -38,6 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.comment.body | test("^/(oc|opencode) +[^[:space:]]")' "$GITHUB_EVENT_PATH" >/dev/null || exit 0
+          if jq -e '.comment.body | test("^/(oc|opencode) +implement-spec([[:space:]]|$)"; "i")' "$GITHUB_EVENT_PATH" >/dev/null; then
+            exit 0
+          fi
           echo 'allowed=true' >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -106,6 +116,179 @@ jobs:
             Post one answer in the request language via gh issue comment $NUMBER --body-file -.
             Owner request: $COMMENT_BODY
           " </dev/null
+
+  implement-spec:
+    if: |
+      github.run_attempt == 1 && github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.comment.user.type == 'User' && github.event.comment.user.login == 'valerymedvedev' &&
+      (startsWith(github.event.comment.body, '/oc implement-spec ') || startsWith(github.event.comment.body, '/opencode implement-spec '))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+    env:
+      IMPLEMENT_SPEC_MODEL: ${{ vars.IMPLEMENT_SPEC_MODEL || 'openai/gpt-6-luna' }}
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      resume-sha: ${{ steps.plan.outputs.resume-sha }}
+      initial-tickets: ${{ steps.plan.outputs.completed }}
+      local-tickets: ${{ steps.seal.outputs.completed }}
+      local-sha: ${{ steps.seal.outputs.sha }}
+      transferred: ${{ steps.transfer.outcome == 'success' }}
+      stop: ${{ steps.model.outputs.stop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify approved specification and ticket graph
+        id: plan
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node trusted/scripts/opencode-implement-spec.mjs prepare
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.start != ''
+        with:
+          ref: ${{ steps.plan.outputs.start }}
+          path: implementation-work
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned implementation CLI
+        if: steps.plan.outputs.start != ''
+        timeout-minutes: 2
+        run: npm install --global @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
+
+      - name: Install pinned implementation skills
+        if: steps.plan.outputs.start != ''
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/implementation-skills"
+          dest="$HOME/.agents/skills"
+          mkdir -p "$archive" "$dest"
+          curl -fsSL https://codeload.github.com/mattpocock/skills/tar.gz/349eb107553f051004ac8fb48323ba4e0e804193 |
+            tar -xz --strip-components=1 -C "$archive"
+          for skill in implement-spec tdd code-review codebase-design; do
+            cp -R "$archive/skills/engineering/$skill" "$dest/"
+            test -s "$dest/$skill/SKILL.md"
+          done
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        if: steps.plan.outputs.start != ''
+        with:
+          version: 2026.10.5
+          cache: false
+          working_directory: trusted
+          env: false
+          export_path: false
+
+      - name: Install dependencies on the integration checkout
+        if: steps.plan.outputs.start != ''
+        timeout-minutes: 3
+        working-directory: implementation-work
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/implementation-work
+        run: mise exec -- npm ci
+
+      - name: Recheck the approved plan before starting OpenCode
+        id: verify
+        if: steps.plan.outputs.start != ''
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node trusted/scripts/opencode-implement-spec.mjs verify
+
+      - name: Run implement-spec once
+        id: model
+        if: steps.verify.outcome == 'success'
+        env:
+          EXPECTED_PLAN: ${{ steps.plan.outputs.plan }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node trusted/scripts/opencode-implement-spec.mjs model
+
+      - name: Seal the last verified checkpoints
+        id: seal
+        if: ${{ !cancelled() && steps.model.outcome != 'skipped' }}
+        timeout-minutes: 5
+        env:
+          EXPECTED_PLAN: ${{ steps.plan.outputs.plan }}
+        run: node trusted/scripts/opencode-implement-spec.mjs seal
+
+      - name: Upload verified checkpoints
+        id: transfer
+        if: ${{ !cancelled() && steps.seal.outputs.artifact != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: implement-spec-${{ github.run_id }}
+          path: ${{ steps.seal.outputs.artifact }}
+          if-no-files-found: error
+          retention-days: 3
+
+  implement-publish:
+    needs: implement-spec
+    if: always() && github.run_attempt == 1 && needs.implement-spec.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Download the original run's checkpoints
+        id: download
+        if: needs.implement-spec.outputs.transferred == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: implement-spec-${{ github.run_id }}
+          path: ${{ runner.temp }}
+
+      - name: Verify checkpoints, push the integration branch and publish its draft
+        id: push
+        if: steps.download.outcome == 'success'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          EXPECTED_PLAN: ${{ needs.implement-spec.outputs.plan }}
+        run: node scripts/opencode-implement-spec.mjs publish
+
+      - name: Report implementation progress to the originating Issue
+        if: always()
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STOP: ${{ needs.implement-spec.outputs.stop || (needs.implement-spec.result == 'failure' && 'infra') }}
+          INITIAL_TICKETS: ${{ needs.implement-spec.outputs.initial-tickets }}
+          CONFIRMED_RESUME_SHA: ${{ needs.implement-spec.outputs.resume-sha }}
+          LOCAL_TICKETS: ${{ needs.implement-spec.outputs.local-tickets }}
+          LOCAL_SHA: ${{ needs.implement-spec.outputs.local-sha }}
+          PUBLISH_OUTCOME: ${{ steps.push.outcome }}
+          PUBLISHED_TICKETS: ${{ steps.push.outputs.completed }}
+          PUBLISHED_SHA: ${{ steps.push.outputs.sha }}
+          DRAFT_PR: ${{ steps.push.outputs.pr }}
+          REVIEWED: ${{ steps.push.outputs.reviewed }}
+        run: node scripts/opencode-implement-spec.mjs report
 
   pr-agent:
     name: opencode-pr-agent-v1
