@@ -1,8 +1,54 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
-import { initialize, connect } from "../src/database";
+import { initialize, connect, withDatabase } from "../src/database";
+
+test("a populated legacy database gains a nullable phone without losing any booking data", () => {
+  const dir = mkdtempSync(join(tmpdir(), "legacy-bookings-"));
+  const path = join(dir, "test.db");
+  try {
+    withDatabase(path, (db) => {
+      db.exec(readFileSync(join(__dirname, "fixtures/legacy-bookings.sql"), "utf8"));
+      db.exec(`
+        INSERT INTO meeting_types VALUES ('legacy', 'Разбор', 'Описание', 30, 100);
+        INSERT INTO bookings VALUES (
+          37, 'legacy', 1800000, 3600000, 'Гость', 'guest@example.org',
+          '00000000-0000-4000-8000-000000000037', 200
+        );
+      `);
+    });
+    for (let restart = 0; restart < 2; restart++) {
+      withDatabase(path, (db) => {
+        initialize(db);
+        expect(db.prepare("SELECT * FROM meeting_types").all()).toEqual([
+          {
+            id: "legacy",
+            name: "Разбор",
+            description: "Описание",
+            duration_minutes: 30,
+            created_at: 100,
+          },
+        ]);
+        expect(db.prepare("SELECT * FROM bookings").all()).toEqual([
+          {
+            id: 37,
+            meeting_type_id: "legacy",
+            start_at: 1800000,
+            end_at: 3600000,
+            guest_name: "Гость",
+            guest_email: "guest@example.org",
+            idempotency_key: "00000000-0000-4000-8000-000000000037",
+            created_at: 200,
+            guest_phone: null,
+          },
+        ]);
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
 
 test("initialization creates the two meeting types once, even with an empty existing catalog", () => {
   const db = new DatabaseSync(":memory:");
@@ -95,7 +141,9 @@ test("adding bookings preserves existing types and enforces constraints", () => 
     db.exec("DROP TABLE bookings; DELETE FROM meeting_types WHERE id='intro'");
     initialize(db);
     expect(db.prepare("SELECT id FROM meeting_types").all()).toEqual([{ id: "consultation" }]);
-    const insert = db.prepare("INSERT INTO bookings VALUES (NULL,?,10,?,?,?,?,1)");
+    const insert = db.prepare(`INSERT INTO bookings
+      (meeting_type_id,start_at,end_at,guest_name,guest_email,idempotency_key,created_at)
+      VALUES (?,10,?,?,?,?,1)`);
     const key = "0".repeat(36);
     for (const [type, end, name, email] of [
       ["intro", 20, "A", "a"],

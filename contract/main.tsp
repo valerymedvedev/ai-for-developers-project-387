@@ -141,6 +141,9 @@ model CreateBookingRequest {
   meetingTypeId: string;
   startAt: utcDateTime;
   ...Guest;
+  /** Optional international guest phone. An empty string means no phone. */
+  @pattern("^(?:\\+[ ()-]*[1-9](?:[ ()-]*[0-9]){6,14}[ ()-]*)?$")
+  guestPhone?: string;
 }
 
 model MeetingTypeSummary {
@@ -153,6 +156,9 @@ model Booking {
   startAt: utcDateTime;
   endAt: utcDateTime;
   ...Guest;
+  /** Normalized international guest phone, present only when provided. */
+  @pattern("^\\+[1-9][0-9]{6,14}$")
+  guestPhone?: string;
 }
 
 @tag("Bookings")
@@ -174,8 +180,16 @@ model UpcomingBookingsResponse {
   bookings: Booking[];
 }
 
-/** All bookings since Moscow midnight, ordered by start time. Public demo includes guest contacts. */
+/** Bookings since Moscow midnight, ordered by start time. Public demo includes guest contacts. */
 @tag("Bookings")
 @get
 @route("/api/bookings/upcoming")
-op listUpcomingBookings(): UpcomingBookingsResponse | Failure<400> | Failure<500> | Failure<503>;
+op listUpcomingBookings(
+  /** Exact meeting type identifier. Omit or leave empty to include all types. */
+  @query(#{explode: true}) meetingTypeId?: string,
+  /** Case-insensitive literal substring of the guest email. Omit or leave empty to include all emails. */
+  @query(#{explode: true}) email?: string,
+  /** Substring of the guest phone's digits. Omit or leave empty to include bookings without a phone. */
+  @pattern("^(?:\\+?[0-9 ()-]*[0-9][0-9 ()-]*)?$")
+  @query(#{explode: true}) phone?: string,
+): UpcomingBookingsResponse | Failure<400> | Failure<500> | Failure<503>;

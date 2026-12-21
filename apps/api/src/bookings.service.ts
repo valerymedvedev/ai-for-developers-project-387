@@ -24,15 +24,19 @@ export class BookingsService extends BookingsApi {
     super();
   }
 
-  listUpcomingBookings(): UpcomingBookingsResponse {
+  listUpcomingBookings(meetingTypeId = "", email = "", phone = ""): UpcomingBookingsResponse {
+    const phoneDigits = phone.replaceAll(/[^0-9]/g, "");
     return withDatabase(this.path, (db) => {
       const now = Date.now();
       const rows = db
-        .prepare(`SELECT b.id, b.start_at, b.end_at, b.guest_name, b.guest_email,
+        .prepare(`SELECT b.id, b.start_at, b.end_at, b.guest_name, b.guest_email, b.guest_phone,
           t.id AS type_id, t.name, t.duration_minutes
         FROM bookings b JOIN meeting_types t ON t.id = b.meeting_type_id
-        WHERE b.start_at >= ? ORDER BY b.start_at`)
-        .all(startOfToday(now));
+        WHERE b.start_at >= ? AND (? = '' OR b.meeting_type_id = ?)
+          AND instr(lower(b.guest_email), lower(?)) > 0
+          AND (? = '' OR instr(substr(b.guest_phone, 2), ?) > 0)
+        ORDER BY b.start_at`)
+        .all(startOfToday(now), meetingTypeId, meetingTypeId, email, phoneDigits, phoneDigits);
       return {
         owner,
         serverTime: new Date(now).toISOString(),
@@ -42,6 +46,7 @@ export class BookingsService extends BookingsApi {
           endAt: new Date(Number(row.end_at)).toISOString(),
           guestName: String(row.guest_name),
           guestEmail: String(row.guest_email),
+          ...(typeof row.guest_phone === "string" ? { guestPhone: row.guest_phone } : {}),
           meetingType: {
             id: String(row.type_id),
             name: String(row.name),
@@ -94,9 +99,10 @@ function confirmBooking(
   subMillisecondPrecision: boolean,
 ): Booking {
   const { meetingTypeId, guestName, guestEmail } = input;
+  const guestPhone = input.guestPhone?.replaceAll(/[ ()-]/g, "") || null;
   const previous = db
     .prepare(
-      "SELECT id,meeting_type_id,start_at,end_at,guest_name,guest_email FROM bookings WHERE idempotency_key=?",
+      "SELECT id,meeting_type_id,start_at,end_at,guest_name,guest_email,guest_phone FROM bookings WHERE idempotency_key=?",
     )
     .get(key);
   if (
@@ -105,7 +111,8 @@ function confirmBooking(
       previous.start_at !== start ||
       subMillisecondPrecision ||
       previous.guest_name !== guestName ||
-      previous.guest_email !== guestEmail)
+      previous.guest_email !== guestEmail ||
+      previous.guest_phone !== guestPhone)
   ) {
     throw new ConflictException({
       code: "IDEMPOTENCY_KEY_REUSED",
@@ -120,7 +127,13 @@ function confirmBooking(
       code: "MEETING_TYPE_NOT_FOUND",
       message: "Тип встречи не найден",
     } satisfies ApiError);
-  const details = { meetingType, startAt: new Date(start).toISOString(), guestName, guestEmail };
+  const details = {
+    meetingType,
+    startAt: new Date(start).toISOString(),
+    guestName,
+    guestEmail,
+    ...(guestPhone ? { guestPhone } : {}),
+  };
   if (previous)
     return {
       ...details,
@@ -155,8 +168,8 @@ function confirmBooking(
     } satisfies ApiError);
   const { lastInsertRowid } = db
     .prepare(`INSERT INTO bookings
-      (meeting_type_id,start_at,end_at,guest_name,guest_email,idempotency_key,created_at)
-      VALUES (?,?,?,?,?,?,?)`)
-    .run(meetingTypeId, start, end, guestName, guestEmail, key, now);
+      (meeting_type_id,start_at,end_at,guest_name,guest_email,idempotency_key,created_at,guest_phone)
+      VALUES (?,?,?,?,?,?,?,?)`)
+    .run(meetingTypeId, start, end, guestName, guestEmail, key, now, guestPhone);
   return { ...details, id: Number(lastInsertRowid), endAt: new Date(end).toISOString() };
 }

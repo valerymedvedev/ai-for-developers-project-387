@@ -18,16 +18,44 @@ async function json(...args) {
 assert.equal((await json("/api/health")).status, "ok");
 const { meetingTypes } = await json("/api/meeting-types");
 const { bookings } = await json("/api/bookings/upcoming");
-if (phase === "replay") {
-  const { type, input, key, booking } = JSON.parse(state);
+if (["replay", "migrate", "migrated"].includes(phase)) {
+  const { type, input, key, booking, phoneInput, phoneKey, phoneBooking } = JSON.parse(state);
   assert.deepEqual(
     meetingTypes.map((t) => t.id),
     ["intro", "consultation", type.id],
   );
   assert.deepEqual(meetingTypes[2], type);
-  assert.deepEqual(bookings, [booking]);
+  assert.equal(Object.hasOwn(booking, "guestPhone"), false);
+  const expected = phase === "migrated" ? [booking, phoneBooking] : [booking];
+  assert.deepEqual(bookings, expected);
   assert.deepEqual(await json("/api/bookings", input, key), booking);
-  assert.deepEqual((await json("/api/bookings/upcoming")).bookings, [booking]);
+  if (phase === "migrated") {
+    assert.deepEqual(await json("/api/bookings", phoneInput, phoneKey), phoneBooking);
+  }
+  assert.deepEqual((await json("/api/bookings/upcoming")).bookings, expected);
+
+  if (phase === "migrate") {
+    const { days } = await json("/api/meeting-types/consultation/availability");
+    const newInput = {
+      ...input,
+      startAt: days[2].slots[0].startAt,
+      guestPhone: "+1 (202) 555-0123",
+    };
+    const newKey = crypto.randomUUID();
+    const newBooking = await json("/api/bookings", newInput, newKey);
+    assert.equal(newBooking.guestPhone, "+12025550123");
+    console.log(
+      JSON.stringify({
+        type,
+        input,
+        key,
+        booking,
+        phoneInput: newInput,
+        phoneKey: newKey,
+        phoneBooking: newBooking,
+      }),
+    );
+  }
 } else {
   assert.deepEqual(
     meetingTypes.map((t) => t.id),
