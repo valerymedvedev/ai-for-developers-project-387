@@ -7,7 +7,14 @@ import { App } from "./App";
 const endpoint = "/api/bookings/upcoming";
 const owner = { name: "Мария Орлова", timeZone: "Europe/Moscow" };
 const empty = { owner, serverTime: "2027-01-01T08:59:59Z", bookings: [] };
-const server = setupServer(http.get(endpoint, () => HttpResponse.json(empty)));
+const introType = { id: "intro", name: "Знакомство", durationMinutes: 30 };
+const callType = { id: "call", name: "Звонок", durationMinutes: 23 };
+const server = setupServer(
+  http.get(endpoint, () => HttpResponse.json(empty)),
+  http.get("/api/meeting-types", () =>
+    HttpResponse.json({ owner, meetingTypes: [introType, callType] }),
+  ),
+);
 beforeAll(() => server.listen());
 afterEach(() => {
   cleanup();
@@ -39,6 +46,84 @@ it("загружает расписание при входе, после оши
   fireEvent.click(screen.getByText("Встречи"));
   await screen.findByText("У вас пока нет встреч");
   expect(count).toBe(4);
+});
+
+it("применяет и сбрасывает фильтры расписания, сохраняя группировку и критерии при повторе", async () => {
+  const intro = {
+    id: 1,
+    meetingType: introType,
+    startAt: "2027-01-01T08:30:00Z",
+    endAt: "2027-01-01T09:00:00Z",
+    guestName: "Нина",
+    guestEmail: "nina@example.org",
+  };
+  const nextDay = {
+    ...intro,
+    id: 3,
+    startAt: "2027-01-02T08:30:00Z",
+    endAt: "2027-01-02T09:00:00Z",
+  };
+  const call = {
+    ...intro,
+    id: 2,
+    meetingType: callType,
+    startAt: "2027-01-01T09:00:00Z",
+    endAt: "2027-01-01T09:23:00Z",
+    guestName: "Иван",
+    guestEmail: "ivan@example.org",
+  };
+  let failFirstCombinedRequest = true;
+  server.use(
+    http.get(endpoint, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      query.sort();
+      switch (query.toString()) {
+        case "":
+          return HttpResponse.json({ ...empty, bookings: [intro, call, nextDay] });
+        case "meetingTypeId=intro":
+          return HttpResponse.json({ ...empty, bookings: [intro, nextDay] });
+        case "email=IVAN&meetingTypeId=intro":
+          if (failFirstCombinedRequest) {
+            failFirstCombinedRequest = false;
+            return HttpResponse.error();
+          }
+          return HttpResponse.json(empty);
+        default:
+          return new HttpResponse(null, { status: 400 });
+      }
+    }),
+  );
+
+  openOwner();
+  await screen.findByText(call.guestEmail);
+  await screen.findByRole("option", { name: /Знакомство/ });
+  const type = screen.getByRole("combobox", { name: "Тип встречи" }) as HTMLSelectElement;
+  const email = screen.getByRole("textbox", { name: "Фрагмент email" }) as HTMLInputElement;
+  const apply = screen.getByRole("button", { name: "Применить" });
+  fireEvent.change(type, { target: { value: "intro" } });
+  fireEvent.click(apply);
+  screen.getByText("Загружаем встречи…");
+  await screen.findByRole("heading", { name: /2 января/ });
+  const [firstDay, secondDay] = screen.getAllByRole("heading", { level: 2 });
+  expect(firstDay.textContent).toMatch(/1 января/);
+  expect(secondDay.textContent).toMatch(/2 января/);
+  expect(screen.queryByText(call.guestEmail)).toBeNull();
+  expect(screen.getAllByText(intro.guestEmail)).toHaveLength(2);
+
+  fireEvent.change(email, { target: { value: "IVAN" } });
+  fireEvent.click(apply);
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await screen.findByText("Встречи по заданным фильтрам не найдены");
+  expect(type.value).toBe("intro");
+  expect(email.value).toBe("IVAN");
+  expect(screen.queryByRole("article")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+  await screen.findByText(call.guestEmail);
+  expect(type.value).toBe("");
+  expect(email.value).toBe("");
+  expect(screen.getAllByRole("article")).toHaveLength(3);
 });
 
 it("по часам сервера переключает соседние встречи и скрывает вчерашние в полночь без запросов", async () => {

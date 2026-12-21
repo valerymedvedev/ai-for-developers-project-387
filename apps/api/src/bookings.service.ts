@@ -24,15 +24,17 @@ export class BookingsService extends BookingsApi {
     super();
   }
 
-  listUpcomingBookings(): UpcomingBookingsResponse {
+  listUpcomingBookings(meetingTypeId = "", email = ""): UpcomingBookingsResponse {
     return withDatabase(this.path, (db) => {
       const now = Date.now();
       const rows = db
         .prepare(`SELECT b.id, b.start_at, b.end_at, b.guest_name, b.guest_email,
           t.id AS type_id, t.name, t.duration_minutes
         FROM bookings b JOIN meeting_types t ON t.id = b.meeting_type_id
-        WHERE b.start_at >= ? ORDER BY b.start_at`)
-        .all(startOfToday(now));
+        WHERE b.start_at >= ? AND (? = '' OR b.meeting_type_id = ?)
+          AND instr(lower(b.guest_email), lower(?)) > 0
+        ORDER BY b.start_at`)
+        .all(startOfToday(now), meetingTypeId, meetingTypeId, email);
       return {
         owner,
         serverTime: new Date(now).toISOString(),

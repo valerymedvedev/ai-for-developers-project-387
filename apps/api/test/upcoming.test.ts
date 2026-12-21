@@ -43,14 +43,76 @@ async function post(body: object = input, key: string = randomUUID()) {
   });
   return { status: res.status, body: await res.json() };
 }
-async function upcoming() {
-  const response = await fetch((await app.getUrl()) + "/api/bookings/upcoming");
+async function upcoming(filters: Record<string, string> = {}) {
+  const query = new URLSearchParams(filters).toString();
+  const response = await fetch(
+    (await app.getUrl()) + "/api/bookings/upcoming" + (query ? `?${query}` : ""),
+  );
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toMatch(/^application\/json/);
   const body = await response.json();
   expect(validator.validateResponse(body, "listUpcomingBookings", 200).valid).toBe(true);
   return body;
 }
+
+test("filters by exact meeting type and returns no bookings for an unknown type", async () => {
+  const consultation = await post();
+  const intro = await post({ ...input, meetingTypeId: "intro", startAt: "2027-01-01T06:30:00Z" });
+  expect([consultation.status, intro.status]).toEqual([201, 201]);
+  expect((await upcoming({ meetingTypeId: "intro" })).bookings).toEqual([intro.body]);
+  expect((await upcoming({ meetingTypeId: "int" })).bookings).toEqual([]);
+  expect((await upcoming({ meetingTypeId: "" })).bookings).toEqual([intro.body, consultation.body]);
+});
+
+test("finds literal email fragments without regard to case within the Moscow schedule", async () => {
+  const consultation = await post({ ...input, guestEmail: "GUEST%tag@example.com" });
+  const future = await post({
+    ...input,
+    meetingTypeId: "intro",
+    guestEmail: "guest%next@example.com",
+    startAt: "2027-01-02T06:00:00Z",
+  });
+  const earlier = await post({
+    ...input,
+    meetingTypeId: "intro",
+    guestEmail: "guest-other@example.com",
+    startAt: "2027-01-01T06:30:00Z",
+  });
+  expect([consultation.status, future.status, earlier.status]).toEqual([201, 201, 201]);
+  const now = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T20:59:59Z"));
+
+  expect((await upcoming({ email: "EsT" })).bookings).toEqual([
+    earlier.body,
+    consultation.body,
+    future.body,
+  ]);
+  expect((await upcoming({ email: "EsT%" })).bookings).toEqual([consultation.body, future.body]);
+  expect((await upcoming({ meetingTypeId: "intro", email: "EsT%" })).bookings).toEqual([
+    future.body,
+  ]);
+  expect((await upcoming({ email: "missing" })).bookings).toEqual([]);
+  expect((await upcoming({ meetingTypeId: "intro", email: "" })).bookings).toEqual([
+    earlier.body,
+    future.body,
+  ]);
+  now.mockReturnValue(Date.parse("2027-01-01T21:00:00Z"));
+  expect((await upcoming({ email: "EsT" })).bookings).toEqual([future.body]);
+});
+
+test("publishes both filters as optional string query parameters", async () => {
+  const response = await fetch((await app.getUrl()) + "/api/openapi.json");
+  expect(response.status).toBe(200);
+  const published = await response.json();
+  const params = published.paths["/api/bookings/upcoming"].get.parameters;
+  expect(params).toEqual(definition.paths["/api/bookings/upcoming"].get.parameters);
+  expect(params).toEqual(
+    expect.arrayContaining(
+      ["meetingTypeId", "email"].map((name) =>
+        expect.objectContaining({ name, in: "query", required: false, schema: { type: "string" } }),
+      ),
+    ),
+  );
+});
 
 test("lists all types from Moscow midnight in start order, without keys or an upper bound", async () => {
   const later = await post();

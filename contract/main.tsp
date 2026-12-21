@@ -174,8 +174,13 @@ model UpcomingBookingsResponse {
   bookings: Booking[];
 }
 
-/** All bookings since Moscow midnight, ordered by start time. Public demo includes guest contacts. */
+/** Bookings since Moscow midnight, ordered by start time. Public demo includes guest contacts. */
 @tag("Bookings")
 @get
 @route("/api/bookings/upcoming")
-op listUpcomingBookings(): UpcomingBookingsResponse | Failure<400> | Failure<500> | Failure<503>;
+op listUpcomingBookings(
+  /** Exact meeting type identifier. Omit or leave empty to include all types. */
+  @query(#{explode: true}) meetingTypeId?: string,
+  /** Case-insensitive literal substring of the guest email. Omit or leave empty to include all emails. */
+  @query(#{explode: true}) email?: string,
+): UpcomingBookingsResponse | Failure<400> | Failure<500> | Failure<503>;

@@ -1,17 +1,24 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { BookingsApi, Configuration, type UpcomingBookingsResponse } from "./generated";
+import {
+  BookingsApi,
+  Configuration,
+  type ListUpcomingBookingsRequest,
+  type UpcomingBookingsResponse,
+} from "./generated";
 import { formatCalendarDate, formatDay, formatTime } from "./time";
+import { useMeetingTypes } from "./useMeetingTypes";
 
 const api = new BookingsApi(new Configuration({ basePath: "" }));
 
 export function Agenda({ tabs }: { tabs: ReactNode }) {
-  const [attempt, setAttempt] = useState(0);
+  const { result: catalog, reload: reloadCatalog } = useMeetingTypes();
+  const [filters, setFilters] = useState<ListUpcomingBookingsRequest>({});
   const [result, setResult] = useState<UpcomingBookingsResponse | null>();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     api
-      .listUpcomingBookings({ signal })
+      .listUpcomingBookings(filters, { signal })
       .then((response) => {
         if (!signal.aborted) setResult(response);
       })
@@ -19,10 +26,10 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
         if (!signal.aborted) setResult(null);
       });
     return () => controller.abort();
-  }, [attempt]);
-  function reload() {
+  }, [filters]);
+  function load(filters: ListUpcomingBookingsRequest) {
     setResult(undefined);
-    setAttempt(attempt + 1);
+    setFilters({ ...filters });
   }
   return (
     <>
@@ -31,8 +38,52 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
         <h1>{result?.owner.name ?? "Расписание"}</h1>
         {tabs}
         <p>Московское время (МСК)</p>
+        <form
+          aria-label="Фильтры встреч"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            load({
+              meetingTypeId: String(values.get("meetingTypeId") ?? "") || undefined,
+              email: String(values.get("email") ?? "") || undefined,
+            });
+          }}
+          onReset={() => load({})}
+        >
+          <label htmlFor="agenda-meeting-type">Тип встречи</label>
+          <select
+            id="agenda-meeting-type"
+            name="meetingTypeId"
+            defaultValue=""
+            disabled={catalog?.status !== "loaded"}
+          >
+            <option value="">{catalog ? "Все типы встреч" : "Загружаем типы встреч…"}</option>
+            {catalog?.status === "loaded" &&
+              catalog.catalog.meetingTypes.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.name} ({type.id})
+                </option>
+              ))}
+          </select>
+          {catalog?.status === "failed" && (
+            <>
+              <p role="alert">Не удалось загрузить типы встреч</p>
+              <button type="button" onClick={reloadCatalog}>
+                Повторить загрузку типов
+              </button>
+            </>
+          )}
+          <label htmlFor="agenda-email">Фрагмент email</label>
+          <input id="agenda-email" name="email" />
+          <div className="form-actions">
+            <button className="action" type="submit">
+              Применить
+            </button>
+            <button type="reset">Сбросить</button>
+          </div>
+        </form>
         {result && (
-          <button className="action" onClick={reload}>
+          <button className="action" onClick={() => load(filters)}>
             Обновить
           </button>
         )}
@@ -43,10 +94,10 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
         ) : result === null ? (
           <>
             <p role="alert">Не удалось загрузить встречи</p>
-            <button onClick={reload}>Повторить</button>
+            <button onClick={() => load(filters)}>Повторить</button>
           </>
         ) : (
-          <Meetings schedule={result} />
+          <Meetings schedule={result} filtered={Boolean(filters.meetingTypeId || filters.email)} />
         )}
       </section>
     </>
@@ -55,7 +106,13 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
 
 const statusLabel = { past: "Прошедшая", current: "Текущая", future: "Будущая" };
 
-function Meetings({ schedule }: { schedule: UpcomingBookingsResponse }) {
+function Meetings({
+  schedule,
+  filtered,
+}: {
+  schedule: UpcomingBookingsResponse;
+  filtered: boolean;
+}) {
   const [now, setNow] = useState(() => schedule.serverTime.getTime());
   useEffect(() => {
     const offset = schedule.serverTime.getTime() - Date.now();
@@ -79,7 +136,12 @@ function Meetings({ schedule }: { schedule: UpcomingBookingsResponse }) {
   const visible = schedule.bookings.filter(
     (booking) => formatCalendarDate(booking.startAt, timeZone) >= today,
   );
-  if (!visible.length) return <p>У вас пока нет встреч</p>;
+  if (!visible.length)
+    return filtered ? (
+      <p role="status">Встречи по заданным фильтрам не найдены</p>
+    ) : (
+      <p>У вас пока нет встреч</p>
+    );
   const groups = new Map<string, typeof visible>();
   for (const booking of visible) {
     const label = formatDay(booking.startAt, timeZone);

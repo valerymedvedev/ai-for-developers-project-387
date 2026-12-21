@@ -67,5 +67,22 @@ test("тип владельца доступен гостю без показа 
   const booking = page.getByRole("article").filter({ hasText: email });
   for (const text of ["Обзор проекта", "14:00–14:37", "37 мин", "Нина", email])
     await expect(booking.getByText(text)).toBeVisible();
+
+  const typeFilter = page.getByLabel("Тип встречи", { exact: true });
+  const emailFilter = page.getByLabel("Фрагмент email");
+  const apply = page.getByRole("button", { name: "Применить" });
+  await typeFilter.selectOption("intro");
+  await emailFilter.fill("LONG.ADDRESS");
+  await apply.click();
+  await expect(page.getByText("Встречи по заданным фильтрам не найдены")).toBeVisible();
+  await expect(booking).toHaveCount(0);
+
+  await typeFilter.selectOption(id);
+  await apply.click();
+  await expect(booking).toBeVisible();
+  await page.getByRole("button", { name: "Сбросить" }).click();
+  await expect(typeFilter).toHaveValue("");
+  await expect(emailFilter).toHaveValue("");
+  await expect(booking).toBeVisible();
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320);
 });

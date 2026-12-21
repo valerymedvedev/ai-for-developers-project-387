@@ -48,6 +48,7 @@ header .brand {
   font-weight: 600;
 }
 .owner input,
+.owner select,
 .owner textarea {
   display: block;
   width: 100%;
