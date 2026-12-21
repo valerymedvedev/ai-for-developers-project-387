@@ -42,18 +42,8 @@ function* chunks(value) {
   yield batch.join("\n");
 }
 
-export function writeReviewMaterials(work, context) {
-  const directory = join(work, "materials");
+export function writeMaterialSections(directory, sections) {
   mkdirSync(directory);
-  const sections = [
-    ["pr", context.pr],
-    ["changes", context.files],
-    ["discussion", context.discussion],
-    ["domain", context.domain],
-    ["omissions", context.omissions],
-    ["requirements", context.requirements],
-    ["ci", context.ci],
-  ];
   const parts = [];
   const receipts = [];
   for (const [section, value] of sections) {
@@ -72,6 +62,19 @@ export function writeReviewMaterials(work, context) {
     throw new Error("Review manifest exceeds the OpenCode read budget");
   }
   writeFileSync(join(directory, "manifest.json"), manifest);
+  return receipts;
+}
+
+export function writeReviewMaterials(work, context) {
+  const receipts = writeMaterialSections(join(work, "materials"), [
+    ["pr", context.pr],
+    ["changes", context.files],
+    ["discussion", context.discussion],
+    ["domain", context.domain],
+    ["omissions", context.omissions],
+    ["requirements", context.requirements],
+    ["ci", context.ci],
+  ]);
   // The publisher's snapshot and expected receipts are outside the model's read allowlist.
   writeFileSync(
     join(work, "snapshot.json"),
