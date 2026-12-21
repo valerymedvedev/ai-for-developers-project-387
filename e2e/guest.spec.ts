@@ -36,16 +36,29 @@ test("владелец находит запись по телефону и ви
   await expect(withoutPhone).toBeVisible();
   await expect(withoutPhone.getByRole("link")).toHaveCount(0);
 
-  await page.getByLabel("Фрагмент телефона").fill("(555) 01");
-  const filtered = page.waitForResponse(
-    (response) => new URL(response.url()).searchParams.get("phone") === "(555) 01",
-  );
-  await page.getByRole("button", { name: "Применить" }).click();
-  const { serverTime, bookings } = await (await filtered).json();
+  const phoneFilter = page.getByLabel("Фрагмент телефона");
+  const applyFilters = page.getByRole("button", { name: "Применить" });
+  const phoneFragment = "(555) 01";
+  await phoneFilter.fill(phoneFragment);
+  await applyFilters.click();
   await expect(withPhone).toBeVisible();
   await expect(withoutPhone).toHaveCount(0);
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByText("10:00–10:30")).toBeVisible();
+
+  await page.getByRole("button", { name: "Сбросить" }).click();
+  await expect(phoneFilter).toHaveValue("");
+  await expect(withPhone).toBeVisible();
+  await expect(withoutPhone).toBeVisible();
+
+  await phoneFilter.fill(phoneFragment);
+  const filtered = page.waitForResponse(
+    (response) => new URL(response.url()).searchParams.get("phone") === phoneFragment,
+  );
+  await applyFilters.click();
+  const { serverTime, bookings } = await (await filtered).json();
+  await expect(withPhone).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(1);
 
   // This slot starts at 10:00 Moscow time; 14 hours later it is the next Moscow day.
   const midnight = Date.parse(bookings[0].startAt) + 14 * 60 * 60 * 1000;
