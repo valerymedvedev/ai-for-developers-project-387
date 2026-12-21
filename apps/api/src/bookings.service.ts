@@ -24,7 +24,8 @@ export class BookingsService extends BookingsApi {
     super();
   }
 
-  listUpcomingBookings(meetingTypeId = "", email = ""): UpcomingBookingsResponse {
+  listUpcomingBookings(meetingTypeId = "", email = "", phone = ""): UpcomingBookingsResponse {
+    const phoneDigits = phone.replaceAll(/[^0-9]/g, "");
     return withDatabase(this.path, (db) => {
       const now = Date.now();
       const rows = db
@@ -33,8 +34,9 @@ export class BookingsService extends BookingsApi {
         FROM bookings b JOIN meeting_types t ON t.id = b.meeting_type_id
         WHERE b.start_at >= ? AND (? = '' OR b.meeting_type_id = ?)
           AND instr(lower(b.guest_email), lower(?)) > 0
+          AND (? = '' OR instr(substr(b.guest_phone, 2), ?) > 0)
         ORDER BY b.start_at`)
-        .all(startOfToday(now), meetingTypeId, meetingTypeId, email);
+        .all(startOfToday(now), meetingTypeId, meetingTypeId, email, phoneDigits, phoneDigits);
       return {
         owner,
         serverTime: new Date(now).toISOString(),

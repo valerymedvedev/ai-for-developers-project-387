@@ -8,6 +8,8 @@ import {
   MeetingTypesApi,
   type MeetingTypesResponse,
   type ApiError,
+  type ListUpcomingBookingsRequest,
+  type UpcomingBookingsResponse,
 } from "./generated";
 
 const api = new MeetingTypesApi(new Configuration({ basePath: "" }));
@@ -50,6 +52,30 @@ export async function createMeetingType(createMeetingTypeRequest: CreateMeetingT
 }
 
 const bookings = new BookingsApi(new Configuration({ basePath: "" }));
+
+export type UpcomingBookingsResult =
+  | { status: "loaded"; schedule: UpcomingBookingsResponse }
+  | { status: "invalid"; phoneError: string }
+  | { status: "failed" };
+
+export async function listUpcomingBookings(
+  filters: ListUpcomingBookingsRequest,
+  signal: AbortSignal,
+): Promise<UpcomingBookingsResult> {
+  try {
+    return { status: "loaded", schedule: await bookings.listUpcomingBookings(filters, { signal }) };
+  } catch (error) {
+    if (error instanceof ResponseError && error.response.status === 400) {
+      const details = await parseApiError(error);
+      if (details?.code === "VALIDATION_ERROR") {
+        const phoneError = details.errors?.find(({ field }) => field === "phone");
+        if (phoneError) return { status: "invalid", phoneError: phoneError.message };
+      }
+    }
+    return { status: "failed" };
+  }
+}
+
 export async function createBooking(
   createBookingRequest: CreateBookingRequest,
   idempotencyKey: string,

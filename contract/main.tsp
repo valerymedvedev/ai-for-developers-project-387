@@ -189,4 +189,7 @@ op listUpcomingBookings(
   @query(#{explode: true}) meetingTypeId?: string,
   /** Case-insensitive literal substring of the guest email. Omit or leave empty to include all emails. */
   @query(#{explode: true}) email?: string,
+  /** Substring of the guest phone's digits. Omit or leave empty to include bookings without a phone. */
+  @pattern("^(?:\\+?[0-9 ()-]*[0-9][0-9 ()-]*)?$")
+  @query(#{explode: true}) phone?: string,
 ): UpcomingBookingsResponse | Failure<400> | Failure<500> | Failure<503>;

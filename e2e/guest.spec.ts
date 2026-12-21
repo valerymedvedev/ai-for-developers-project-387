@@ -12,9 +12,10 @@ async function choose(page: Page, type: RegExp, time: string, name: string, emai
   await page.getByLabel("Email", { exact: true }).fill(email);
 }
 
-test("гость записывается с телефоном и без него, владелец видит ссылку только при наличии номера", async ({
+test("владелец находит запись по телефону и видит её до конца московского дня", async ({
   page,
 }) => {
+  await page.clock.install();
   await choose(page, /Знакомство/, "10:00", "Аня", "anna@example.org");
   await expect(page.getByText(/демо публичное.*только вымышленные/i)).toBeVisible();
   await page.getByLabel(/Телефон/).fill("+1 (202) 555-0123");
@@ -34,6 +35,25 @@ test("гость записывается с телефоном и без нег
   const withoutPhone = page.getByRole("article").filter({ hasText: "ivan@example.org" });
   await expect(withoutPhone).toBeVisible();
   await expect(withoutPhone.getByRole("link")).toHaveCount(0);
+
+  await page.getByLabel("Фрагмент телефона").fill("(555) 01");
+  const filtered = page.waitForResponse(
+    (response) => new URL(response.url()).searchParams.get("phone") === "(555) 01",
+  );
+  await page.getByRole("button", { name: "Применить" }).click();
+  const { serverTime, bookings } = await (await filtered).json();
+  await expect(withPhone).toBeVisible();
+  await expect(withoutPhone).toHaveCount(0);
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByText("10:00–10:30")).toBeVisible();
+
+  // This slot starts at 10:00 Moscow time; 14 hours later it is the next Moscow day.
+  const midnight = Date.parse(bookings[0].startAt) + 14 * 60 * 60 * 1000;
+  await page.clock.fastForward(midnight - Date.parse(serverTime) - 10000);
+  await expect(withPhone).toHaveAccessibleName("Прошедшая встреча Знакомство");
+  await page.clock.fastForward(20000);
+  await expect(page.getByText("Встречи по заданным фильтрам не найдены")).toBeVisible();
+  await expect(withPhone).toHaveCount(0);
 });
 
 test("два гостя выбирают пересекающиеся интервалы и подтверждают соседние встречи", async ({

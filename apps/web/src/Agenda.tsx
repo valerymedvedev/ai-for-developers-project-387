@@ -1,41 +1,32 @@
 import { type ReactNode, useEffect, useState } from "react";
-import {
-  BookingsApi,
-  Configuration,
-  type ListUpcomingBookingsRequest,
-  type UpcomingBookingsResponse,
-} from "./generated";
+import { type ListUpcomingBookingsRequest, type UpcomingBookingsResponse } from "./generated";
+import { listUpcomingBookings, type UpcomingBookingsResult } from "./api";
 import { formatCalendarDate, formatDay, formatTime } from "./time";
 import { useMeetingTypes } from "./useMeetingTypes";
-
-const api = new BookingsApi(new Configuration({ basePath: "" }));
 
 export function Agenda({ tabs }: { tabs: ReactNode }) {
   const { result: catalog, reload: reloadCatalog } = useMeetingTypes();
   const [filters, setFilters] = useState<ListUpcomingBookingsRequest>({});
-  const [result, setResult] = useState<UpcomingBookingsResponse | null>();
+  const [result, setResult] = useState<UpcomingBookingsResult>();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    api
-      .listUpcomingBookings(filters, { signal })
-      .then((response) => {
-        if (!signal.aborted) setResult(response);
-      })
-      .catch(() => {
-        if (!signal.aborted) setResult(null);
-      });
+    void listUpcomingBookings(filters, signal).then((response) => {
+      if (!signal.aborted) setResult(response);
+    });
     return () => controller.abort();
   }, [filters]);
   function load(filters: ListUpcomingBookingsRequest) {
     setResult(undefined);
     setFilters({ ...filters });
   }
+  const schedule = result?.status === "loaded" ? result.schedule : undefined;
+  const phoneError = result?.status === "invalid" ? result.phoneError : undefined;
   return (
     <>
       <div>
         <p className="eyebrow">Владелец</p>
-        <h1>{result?.owner.name ?? "Расписание"}</h1>
+        <h1>{schedule?.owner.name ?? "Расписание"}</h1>
         {tabs}
         <p>Московское время (МСК)</p>
         <form
@@ -46,6 +37,7 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
             load({
               meetingTypeId: String(values.get("meetingTypeId") ?? "") || undefined,
               email: String(values.get("email") ?? "") || undefined,
+              phone: String(values.get("phone") ?? "") || undefined,
             });
           }}
           onReset={() => load({})}
@@ -75,6 +67,19 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
           )}
           <label htmlFor="agenda-email">Фрагмент email</label>
           <input id="agenda-email" name="email" />
+          <label htmlFor="agenda-phone">Фрагмент телефона</label>
+          <input
+            id="agenda-phone"
+            name="phone"
+            type="tel"
+            aria-invalid={Boolean(phoneError)}
+            aria-describedby={phoneError ? "agenda-phone-error" : undefined}
+          />
+          {phoneError && (
+            <p id="agenda-phone-error" role="alert">
+              {phoneError}
+            </p>
+          )}
           <div className="form-actions">
             <button className="action" type="submit">
               Применить
@@ -82,7 +87,7 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
             <button type="reset">Сбросить</button>
           </div>
         </form>
-        {result && (
+        {schedule && (
           <button className="action" onClick={() => load(filters)}>
             Обновить
           </button>
@@ -91,14 +96,17 @@ export function Agenda({ tabs }: { tabs: ReactNode }) {
       <section className="agenda" aria-label="Встречи">
         {result === undefined ? (
           <p role="status">Загружаем встречи…</p>
-        ) : result === null ? (
+        ) : result.status === "failed" ? (
           <>
             <p role="alert">Не удалось загрузить встречи</p>
             <button onClick={() => load(filters)}>Повторить</button>
           </>
-        ) : (
-          <Meetings schedule={result} filtered={Boolean(filters.meetingTypeId || filters.email)} />
-        )}
+        ) : result.status === "loaded" ? (
+          <Meetings
+            schedule={result.schedule}
+            filtered={Boolean(filters.meetingTypeId || filters.email || filters.phone)}
+          />
+        ) : null}
       </section>
     </>
   );

@@ -99,7 +99,69 @@ test("finds literal email fragments without regard to case within the Moscow sch
   expect((await upcoming({ email: "EsT" })).bookings).toEqual([future.body]);
 });
 
-test("publishes both filters as optional string query parameters", async () => {
+test("finds phone fragments independently and in combination, within the Moscow schedule", async () => {
+  const consultation = await post({ ...input, guestPhone: "+1 (202) 555-0123" });
+  const future = await post({
+    ...input,
+    meetingTypeId: "intro",
+    guestEmail: "guest-next@example.com",
+    guestPhone: "+1 (202) 555-0124",
+    startAt: "2027-01-02T06:00:00Z",
+  });
+  const earlier = await post({
+    ...input,
+    meetingTypeId: "intro",
+    guestEmail: "guest-other@example.com",
+    startAt: "2027-01-01T06:30:00Z",
+  });
+  expect([consultation.status, future.status, earlier.status]).toEqual([201, 201, 201]);
+  const now = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T20:59:59Z"));
+
+  expect((await upcoming({ phone: "(555) 01-" })).bookings).toEqual([
+    consultation.body,
+    future.body,
+  ]);
+  expect((await upcoming({ phone: "+1 (202) 555-0123" })).bookings).toEqual([consultation.body]);
+  expect((await upcoming({ phone: "12025550123" })).bookings).toEqual([consultation.body]);
+  expect((await upcoming({ phone: "0" })).bookings).toEqual([consultation.body, future.body]);
+  expect((await upcoming({ phone: "999" })).bookings).toEqual([]);
+  expect((await upcoming({ phone: "" })).bookings).toEqual([
+    earlier.body,
+    consultation.body,
+    future.body,
+  ]);
+  expect((await upcoming({ meetingTypeId: "intro", phone: "555" })).bookings).toEqual([
+    future.body,
+  ]);
+  expect((await upcoming({ email: "GuEsT@", phone: "555" })).bookings).toEqual([consultation.body]);
+  expect(
+    (await upcoming({ meetingTypeId: "intro", email: "GuEsT-", phone: "555" })).bookings,
+  ).toEqual([future.body]);
+  expect(
+    (await upcoming({ meetingTypeId: "intro", email: "GuEsT@", phone: "555" })).bookings,
+  ).toEqual([]);
+  now.mockReturnValue(Date.parse("2027-01-01T21:00:00Z"));
+  expect((await upcoming({ phone: "555" })).bookings).toEqual([future.body]);
+});
+
+test.each(["12+3", " +123", "++123", " ( ) - ", " ", "+", "12x3", "12\t3", "123\n"])(
+  "rejects invalid phone search %j with a phone field error instead of the schedule",
+  async (phone) => {
+    expect((await post({ ...input, guestPhone: "+12025550123" })).status).toBe(201);
+    const query = new URLSearchParams({ phone });
+    const response = await fetch(`${await app.getUrl()}/api/bookings/upcoming?${query}`);
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(validator.validateResponse(body, "listUpcomingBookings", 400).valid).toBe(true);
+    expect(body).toMatchObject({
+      code: "VALIDATION_ERROR",
+      errors: [{ field: "phone", message: expect.stringContaining("цифр") }],
+    });
+    expect(body).not.toHaveProperty("bookings");
+  },
+);
+
+test("publishes all filters as optional string query parameters and declares ApiError", async () => {
   const response = await fetch((await app.getUrl()) + "/api/openapi.json");
   expect(response.status).toBe(200);
   const published = await response.json();
@@ -112,6 +174,17 @@ test("publishes both filters as optional string query parameters", async () => {
       ),
     ),
   );
+  expect(params).toContainEqual(
+    expect.objectContaining({
+      name: "phone",
+      in: "query",
+      required: false,
+      schema: expect.objectContaining({ type: "string", pattern: expect.any(String) }),
+    }),
+  );
+  expect(published.paths["/api/bookings/upcoming"].get.responses["400"]).toMatchObject({
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
+  });
 });
 
 test("lists all types from Moscow midnight in start order, without keys or an upper bound", async () => {
