@@ -1,0 +1,118 @@
+name: OpenCode scheduled Lighthouse audit
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Live audit or explicitly marked demo (only if no live candidates)"
+        type: choice
+        options: [live, demo]
+        default: live
+
+permissions: {}
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/master' && github.event.repository.default_branch == 'master'
+    concurrency:
+      group: opencode-audit
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    env:
+      AUDIT_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'live' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          version: 2026.10.5
+          cache: false
+
+      - name: Select the audit model
+        id: model
+        env:
+          AUDIT_MODEL: ${{ vars.AUDIT_MODEL }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+        run: mise exec -- node scripts/opencode-audit.mjs select-model
+
+      - name: Build Calendar
+        timeout-minutes: 6
+        run: |
+          echo "AUDIT_DIR=$RUNNER_TEMP/opencode-audit" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mise exec -- npm ci
+          mise run build
+
+      - name: Install Lighthouse CI
+        timeout-minutes: 2
+        run: mise exec -- npm install --prefix "$AUDIT_DIR/tools" @lhci/cli@0.18.0 # jactionlint ignore=adhoc-packages
+
+      - name: Collect Lighthouse reports
+        timeout-minutes: 6
+        run: |
+          export PATH="$AUDIT_DIR/tools/node_modules/.bin:$PATH"
+          CHROME_PATH="$(command -v google-chrome)"
+          export CHROME_PATH
+          mise exec -- bash scripts/collect-lighthouse-audit.sh
+          mise exec -- node scripts/opencode-audit.mjs normalize
+
+      - name: Save audit evidence before analysis
+        id: evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lighthouse-${{ env.AUDIT_MODE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.AUDIT_DIR }}/report/*.report.html
+            ${{ env.AUDIT_DIR }}/report/*.report.json
+            ${{ env.AUDIT_DIR }}/report/manifest.json
+            ${{ env.AUDIT_DIR }}/report/summary.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Read existing issues
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mise exec -- node scripts/opencode-audit.mjs prepare
+
+      - name: Install OpenCode
+        if: steps.evidence.outcome == 'success'
+        timeout-minutes: 2
+        run: mise exec -- npm install --prefix "$AUDIT_DIR/tools" @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
+
+      - name: Analyze the report with OpenCode
+        timeout-minutes: 4
+        env:
+          MODEL: ${{ steps.model.outputs.model }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          export PATH="$AUDIT_DIR/tools/node_modules/.bin:$PATH"
+          mise exec -- node scripts/opencode-audit.mjs analyze
+
+      - name: Publish and verify audit results
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDIT_ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: mise exec -- node scripts/opencode-audit.mjs publish
+
+      - name: Summarize a failed audit
+        if: failure()
+        env:
+          AUDIT_ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          {
+            printf '## Lighthouse-аудит (%s)\n\nНе завершён. Подробности — в диагностике упавшего шага.\n' "$AUDIT_MODE"
+            if [[ -n "$AUDIT_ARTIFACT_URL" ]]; then
+              printf '\n[Отчёт Lighthouse](%s)\n' "$AUDIT_ARTIFACT_URL"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
