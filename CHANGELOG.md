@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/valerymedvedev/ai-for-developers-project-387/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* add guest phone and combined booking filters ([#17](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/17)) ([2f6b124](https://github.com/valerymedvedev/ai-for-developers-project-387/commit/2f6b124ca086e8c6b2188feedb91c9745ddd9e2f)), refs [#6](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/6) [#7](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/7) [#8](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/8) [#9](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/9)
+* add OpenCode GitHub Actions workflow ([#1](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/1)) ([61300ca](https://github.com/valerymedvedev/ai-for-developers-project-387/commit/61300ca78fc1c066b7757eefc856780294afe2b3))
+* add OpenCode GitHub Actions workflow ([#1](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/1)) ([61300ca](https://github.com/valerymedvedev/ai-for-developers-project-387/commit/61300ca78fc1c066b7757eefc856780294afe2b3))
+* automate triage of incoming GitHub issues ([#10](https://github.com/valerymedvedev/ai-for-developers-project-387/issues/10)) ([06f99ea](https://github.com/valerymedvedev/ai-for-developers-project-387/commit/06f99eaf93255ac4a77dada57587d35c2bc71901))
+
 ## [0.2.0](https://github.com/valerymedvedev/ai-for-developers-project-386/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
