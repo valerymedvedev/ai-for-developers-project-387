@@ -60,7 +60,8 @@ jobs:
         timeout-minutes: 6
         run: |
           export PATH="$AUDIT_DIR/tools/node_modules/.bin:$PATH"
-          export CHROME_PATH="$(command -v google-chrome)"
+          CHROME_PATH="$(command -v google-chrome)"
+          export CHROME_PATH
           mise exec -- bash scripts/collect-lighthouse-audit.sh
           mise exec -- node scripts/opencode-audit.mjs normalize
 
